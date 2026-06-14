@@ -33,8 +33,14 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
-# vercel
-.vercel
+# electron
+dist-electron/
+electron-builder.yml
+
+# capacitor / mobile
+/android
+/ios
+capacitor.config.json
 
 # typescript
 *.tsbuildinfo

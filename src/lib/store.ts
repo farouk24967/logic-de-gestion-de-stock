@@ -1,0 +1,826 @@
+"use client"
+
+import { create } from "zustand"
+
+declare global {
+  interface Window {
+    electronStorage?: {
+      get: (key: string) => Promise<any>
+      set: (key: string, data: any) => Promise<boolean>
+      remove: (key: string) => Promise<boolean>
+      keys: () => Promise<string[]>
+    }
+  }
+}
+
+const isElectron = typeof window !== "undefined" && !!window.electronStorage
+
+async function syncFromFileToLocal(key: string) {
+  if (!isElectron) return
+  try {
+    const data = await window.electronStorage!.get(key)
+    if (data !== null) {
+      localStorage.setItem(key, JSON.stringify(data))
+    }
+  } catch {}
+}
+
+async function saveToBoth(key: string, value: any) {
+  localStorage.setItem(key, JSON.stringify(value))
+  if (isElectron) {
+    try {
+      await window.electronStorage!.set(key, value)
+    } catch {}
+  }
+}
+
+function removeFromBoth(key: string) {
+  localStorage.removeItem(key)
+  if (isElectron) {
+    window.electronStorage!.remove(key).catch(() => {})
+  }
+}
+
+function autoBackup() {
+  try {
+    const currentUser = localStorage.getItem("app_current_user")
+    if (!currentUser) return
+    const user = JSON.parse(currentUser)
+    if (!user?.id) return
+    const key = `app_data_${user.id}`
+    const data = localStorage.getItem(key)
+    if (data) {
+      localStorage.setItem(`backup_${key}`, data)
+      localStorage.setItem("backup_timestamp", Date.now().toString())
+    }
+  } catch {}
+}
+
+export function checkForDataLoss(): { lost: boolean; hasBackup: boolean } {
+  try {
+    const currentUser = localStorage.getItem("app_current_user")
+    if (!currentUser) return { lost: false, hasBackup: false }
+    const user = JSON.parse(currentUser)
+    if (!user?.id) return { lost: false, hasBackup: false }
+    const key = `app_data_${user.id}`
+    const data = localStorage.getItem(key)
+    const backup = localStorage.getItem(`backup_${key}`)
+    const lost = !data || data === "{}" || JSON.parse(data).products?.length === 0
+    const hasBackup = !!backup && backup !== "{}"
+    if (lost && hasBackup) {
+      localStorage.setItem(key, backup)
+      return { lost: true, hasBackup: true }
+    }
+    return { lost, hasBackup }
+  } catch {
+    return { lost: false, hasBackup: false }
+  }
+}
+
+export type User = { id: number; username: string }
+
+export type Product = {
+  id: number; name: string; sku: string; barcode: string; category: string
+  cost_price: number; selling_price: number; stock: number; min_stock: number
+  image: string; images: string[]; notes: string; tags: string[]
+  status: "active" | "draft" | "archived"
+}
+
+export type Customer = {
+  id: number; name: string; email: string; phone: string; address: string
+  points: number; orders: number; lastPurchase: string; spent: number
+  notes: string
+}
+
+export type Supplier = {
+  id: number; name: string; contact: string; email: string
+  phone: string; address: string; notes: string
+}
+
+export type Employee = {
+  id: number; name: string; role: string; email: string; phone: string
+  salary: number; hireDate: string
+}
+
+export type Sale = {
+  id: number
+  items: { productId: number; name: string; price: number; quantity: number }[]
+  total: number; discount: number; paymentMethod: string
+  date: string; customerId?: number; couponId?: number
+}
+
+export type InventoryMovement = {
+  id: number; productId: number; productName: string
+  type: "in" | "out"; quantity: number; date: string; reason: string
+}
+
+export type Category = {
+  id: number; name: string; description: string; color: string
+}
+
+export type Expense = {
+  id: number; title: string; amount: number; category: string
+  date: string; notes: string
+}
+
+export type BusinessType = "retail" | "restaurant" | "ecommerce" | "logistics" | "industrial"
+
+export type MenuItem = {
+  id: number; name: string; description: string; price: number; cost: number
+  category: string; image: string; available: boolean
+  ingredients: { productId: number; name: string; quantity: number; unit: string }[]
+  prepTime: number; sellCount: number
+}
+
+export type Table = {
+  id: number; name: string; seats: number; status: "free" | "occupied" | "reserved"
+  server: string; orderId?: number
+}
+
+export type EcomChannel = {
+  id: number; name: string; type: "shopify" | "woocommerce" | "etsy" | "amazon" | "manual"
+  url: string; syncStock: boolean; lastSync: string
+}
+
+export type ReorderRule = {
+  id: number; productId: number; productName: string
+  minStock: number; maxStock: number; quantity: number; supplierId?: number
+  autoOrder: boolean; active: boolean
+}
+
+export type Warehouse = {
+  id: number; name: string; location: string; manager: string
+  zones: { id: number; name: string; capacity: number; used: number }[]
+}
+
+export type Shipment = {
+  id: number; reference: string; status: "pending" | "picking" | "packed" | "shipped" | "delivered"
+  items: { productId: number; name: string; quantity: number }[]
+  origin: string; destination: string; carrier: string; tracking: string
+  date: string; estimatedDelivery: string
+}
+
+export type SerialBatch = {
+  id: number; productId: number; productName: string; type: "serial" | "batch"
+  value: string; stock: number; expiryDate: string; manufacturingDate: string
+  location: string; status: "active" | "reserved" | "expired" | "shipped"
+}
+
+export type BOM = {
+  id: number; productId: number; productName: string
+  components: { productId: number; name: string; quantity: number; unit: string; cost: number }[]
+  totalCost: number; outputQuantity: number; notes: string
+}
+
+export type Coupon = {
+  id: number; code: string; discount: number; type: "percentage" | "fixed"
+  minAmount: number; usageLimit: number; usedCount: number; active: boolean
+}
+
+export type Notification = {
+  id: number; message: string; type: "info" | "success" | "warning" | "error"
+  read: boolean; date: string; link?: string
+}
+
+export type StoreSettings = {
+  storeName: string; email: string; phone: string; address: string
+  currency: string; language: string; logo: string
+  facebook: string; instagram: string; tiktok: string; twitter: string
+  whatsapp: string
+  businessType: BusinessType
+  onboarded: boolean
+}
+
+type UserData = {
+  products: Product[]; customers: Customer[]; suppliers: Supplier[]
+  employees: Employee[]; sales: Sale[]; inventory: InventoryMovement[]
+  categories: Category[]; expenses: Expense[]; coupons: Coupon[]
+  notifications: Notification[]; settings: StoreSettings
+  nextProductId: number
+  menuItems: MenuItem[]; tables: Table[]
+  ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
+  warehouses: Warehouse[]; shipments: Shipment[]
+  serialBatches: SerialBatch[]; boms: BOM[]
+}
+
+type AuthState = {
+  user: User | null; users: User[]
+  login: (username: string, password: string) => boolean
+  register: (username: string, password: string) => boolean
+  logout: () => void
+}
+
+type DataState = {
+  products: Product[]; customers: Customer[]; suppliers: Supplier[]
+  employees: Employee[]; sales: Sale[]; inventory: InventoryMovement[]
+  categories: Category[]; expenses: Expense[]; coupons: Coupon[]
+  notifications: Notification[]; settings: StoreSettings
+  menuItems: MenuItem[]; tables: Table[]
+  ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
+  warehouses: Warehouse[]; shipments: Shipment[]
+  serialBatches: SerialBatch[]; boms: BOM[]
+  loadUserData: (userId: number) => void
+  addProduct: (p: Product) => void; updateProduct: (p: Product) => void; deleteProduct: (id: number) => void
+  addCustomer: (c: Customer) => void; updateCustomer: (c: Customer) => void; deleteCustomer: (id: number) => void
+  addSupplier: (s: Supplier) => void; updateSupplier: (s: Supplier) => void; deleteSupplier: (id: number) => void
+  addEmployee: (e: Employee) => void; updateEmployee: (e: Employee) => void; deleteEmployee: (id: number) => void
+  addSale: (s: Sale) => void
+  addExpense: (e: Expense) => void; deleteExpense: (id: number) => void
+  addCoupon: (c: Coupon) => void; updateCoupon: (c: Coupon) => void; deleteCoupon: (id: number) => void
+  addCategory: (c: Category) => void; updateCategory: (c: Category) => void; deleteCategory: (id: number) => void
+  addNotification: (n: Notification) => void; markNotificationRead: (id: number) => void; clearNotifications: () => void
+  addInventoryMovement: (m: InventoryMovement) => void
+  updateProductStock: (productId: number, quantity: number) => void
+  updateSettings: (s: StoreSettings) => void
+  generateSku: (category: string) => string
+  generateBarcode: () => string
+  getNextProductId: () => number
+  addMenuItem: (m: MenuItem) => void; updateMenuItem: (m: MenuItem) => void; deleteMenuItem: (id: number) => void
+  addTable: (t: Table) => void; updateTable: (t: Table) => void; deleteTable: (id: number) => void
+  addEcomChannel: (c: EcomChannel) => void; updateEcomChannel: (c: EcomChannel) => void; deleteEcomChannel: (id: number) => void
+  addReorderRule: (r: ReorderRule) => void; updateReorderRule: (r: ReorderRule) => void; deleteReorderRule: (id: number) => void
+  addWarehouse: (w: Warehouse) => void; updateWarehouse: (w: Warehouse) => void; deleteWarehouse: (id: number) => void
+  addShipment: (s: Shipment) => void; updateShipment: (s: Shipment) => void; deleteShipment: (id: number) => void
+  addSerialBatch: (s: SerialBatch) => void; updateSerialBatch: (s: SerialBatch) => void; deleteSerialBatch: (id: number) => void
+  addBOM: (b: BOM) => void; updateBOM: (b: BOM) => void; deleteBOM: (id: number) => void
+}
+
+const DEFAULT_SETTINGS: StoreSettings = {
+  storeName: "Mon Magasin", email: "", phone: "", address: "",
+  currency: "DZD", language: "fr", logo: "",
+  facebook: "", instagram: "", tiktok: "", twitter: "", whatsapp: "",
+  businessType: "retail", onboarded: true,
+}
+
+const EMPTY_DATA: UserData = {
+  products: [], customers: [], suppliers: [], employees: [], sales: [],
+  inventory: [], categories: [
+    { id: 1, name: "Électronique", description: "Appareils électroniques", color: "#6366f1" },
+    { id: 2, name: "Vêtements", description: "Habits et accessoires", color: "#ec4899" },
+    { id: 3, name: "Alimentation", description: "Produits alimentaires", color: "#22c55e" },
+    { id: 4, name: "Accessoires", description: "Accessoires divers", color: "#f59e0b" },
+  ], expenses: [], coupons: [], notifications: [],
+  settings: { ...DEFAULT_SETTINGS },
+  nextProductId: 1,
+  menuItems: [], tables: [],
+  ecomChannels: [], reorderRules: [],
+  warehouses: [], shipments: [],
+  serialBatches: [], boms: [],
+}
+
+function loadUsers(): User[] {
+  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
+}
+function saveUsers(users: User[]) { saveToBoth("app_users", users) }
+
+function loadUserDataFromStorage(userId: number): UserData {
+  try {
+    const raw = localStorage.getItem(`app_data_${userId}`)
+    if (raw) return JSON.parse(raw)
+  } catch {}
+  return JSON.parse(JSON.stringify(EMPTY_DATA))
+}
+function saveUserDataToStorage(userId: number, data: UserData) {
+  saveToBoth(`app_data_${userId}`, data)
+  autoBackup()
+}
+
+function loadPasswords(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
+}
+function savePasswords(passwords: Record<string, string>) {
+  saveToBoth("app_passwords", passwords)
+}
+
+function loadCurrentUser(): User | null {
+  try {
+    const raw = localStorage.getItem("app_current_user")
+    return raw ? JSON.parse(raw) : null
+  } catch { return null }
+}
+function saveCurrentUser(user: User | null) {
+  if (user) saveToBoth("app_current_user", user)
+  else removeFromBoth("app_current_user")
+}
+
+export async function initStorage() {
+  if (isElectron) {
+    await Promise.all([
+      syncFromFileToLocal("app_users"),
+      syncFromFileToLocal("app_passwords"),
+      syncFromFileToLocal("app_current_user"),
+    ])
+  }
+  checkForDataLoss()
+}
+
+export const useAuth = create<AuthState>((set, get) => ({
+  user: loadCurrentUser(),
+  users: loadUsers(),
+  login: (username: string, password: string) => {
+    const { users } = get()
+    const passwords = loadPasswords()
+    const user = users.find((u) => u.username === username)
+    if (!user) return false
+    if (passwords[username] !== password) return false
+    set({ user })
+    saveCurrentUser(user)
+    return true
+  },
+  register: (username: string, password: string) => {
+    const { users } = get()
+    if (users.find((u) => u.username === username)) return false
+    const newUser: User = { id: Date.now(), username }
+    const newUsers = [...users, newUser]
+    const passwords = loadPasswords()
+    passwords[username] = password
+    savePasswords(passwords)
+    saveUsers(newUsers)
+    saveUserDataToStorage(newUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
+    set({ users: newUsers, user: newUser })
+    saveCurrentUser(newUser)
+    return true
+  },
+  logout: () => { set({ user: null }); saveCurrentUser(null) },
+}))
+
+export const useData = create<DataState>((set, get) => ({
+  products: [], customers: [], suppliers: [], employees: [], sales: [],
+  inventory: [], categories: [], expenses: [], coupons: [], notifications: [],
+  settings: { ...DEFAULT_SETTINGS },
+  menuItems: [], tables: [],
+  ecomChannels: [], reorderRules: [],
+  warehouses: [], shipments: [],
+  serialBatches: [], boms: [],
+
+  loadUserData: (userId: number) => {
+    const data = loadUserDataFromStorage(userId)
+    set({ ...data })
+  },
+
+  addProduct: (p: Product) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.products.push(p)
+    data.nextProductId = p.id + 1
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ products: [...s.products, p] }))
+  },
+
+  updateProduct: (p: Product) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.products = data.products.map((x) => (x.id === p.id ? p : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ products: s.products.map((x) => (x.id === p.id ? p : x)) }))
+  },
+
+  deleteProduct: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.products = data.products.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ products: s.products.filter((x) => x.id !== id) }))
+  },
+
+  addCustomer: (c: Customer) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.customers.push(c)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ customers: [...s.customers, c] }))
+  },
+  updateCustomer: (c: Customer) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.customers = data.customers.map((x) => (x.id === c.id ? c : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ customers: s.customers.map((x) => (x.id === c.id ? c : x)) }))
+  },
+  deleteCustomer: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.customers = data.customers.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ customers: s.customers.filter((x) => x.id !== id) }))
+  },
+
+  addSupplier: (s: Supplier) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.suppliers.push(s)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ suppliers: [...s_.suppliers, s] }))
+  },
+  updateSupplier: (s: Supplier) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.suppliers = data.suppliers.map((x) => (x.id === s.id ? s : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ suppliers: s_.suppliers.map((x) => (x.id === s.id ? s : x)) }))
+  },
+  deleteSupplier: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.suppliers = data.suppliers.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ suppliers: s.suppliers.filter((x) => x.id !== id) }))
+  },
+
+  addEmployee: (e: Employee) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.employees.push(e)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ employees: [...s_.employees, e] }))
+  },
+  updateEmployee: (e: Employee) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.employees = data.employees.map((x) => (x.id === e.id ? e : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ employees: s_.employees.map((x) => (x.id === e.id ? e : x)) }))
+  },
+  deleteEmployee: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.employees = data.employees.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ employees: s.employees.filter((x) => x.id !== id) }))
+  },
+
+  addSale: (s: Sale) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.sales.push(s)
+    if (s.couponId) {
+      data.coupons = data.coupons.map((c) =>
+        c.id === s.couponId ? { ...c, usedCount: c.usedCount + 1 } : c
+      )
+    }
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ sales: [...s_.sales, s] }))
+  },
+
+  addExpense: (e: Expense) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.expenses.push(e)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ expenses: [...s_.expenses, e] }))
+  },
+  deleteExpense: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.expenses = data.expenses.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ expenses: s.expenses.filter((x) => x.id !== id) }))
+  },
+
+  addCoupon: (c: Coupon) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.coupons.push(c)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ coupons: [...s_.coupons, c] }))
+  },
+  updateCoupon: (c: Coupon) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.coupons = data.coupons.map((x) => (x.id === c.id ? c : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ coupons: s_.coupons.map((x) => (x.id === c.id ? c : x)) }))
+  },
+  deleteCoupon: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.coupons = data.coupons.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ coupons: s.coupons.filter((x) => x.id !== id) }))
+  },
+
+  addCategory: (c: Category) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.categories.push(c)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ categories: [...s_.categories, c] }))
+  },
+  updateCategory: (c: Category) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.categories = data.categories.map((x) => (x.id === c.id ? c : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ categories: s_.categories.map((x) => (x.id === c.id ? c : x)) }))
+  },
+  deleteCategory: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.categories = data.categories.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ categories: s.categories.filter((x) => x.id !== id) }))
+  },
+
+  addNotification: (n: Notification) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.notifications.unshift(n)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ notifications: [n, ...s_.notifications] }))
+  },
+  markNotificationRead: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.notifications = data.notifications.map((n) =>
+      n.id === id ? { ...n, read: true } : n
+    )
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({
+      notifications: s_.notifications.map((n) =>
+        n.id === id ? { ...n, read: true } : n
+      ),
+    }))
+  },
+  clearNotifications: () => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.notifications = []
+    saveUserDataToStorage(user.id, data)
+    set({ notifications: [] })
+  },
+
+  addInventoryMovement: (m: InventoryMovement) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.inventory.push(m)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ inventory: [...s_.inventory, m] }))
+  },
+
+  updateProductStock: (productId: number, quantity: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.products = data.products.map((p) =>
+      p.id === productId ? { ...p, stock: p.stock + quantity } : p
+    )
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({
+      products: s.products.map((p) =>
+        p.id === productId ? { ...p, stock: p.stock + quantity } : p
+      ),
+    }))
+  },
+
+  updateSettings: (s: StoreSettings) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.settings = s
+    saveUserDataToStorage(user.id, data)
+    set({ settings: s })
+  },
+
+  generateSku: (category: string) => {
+    const prefix = category.slice(0, 3).toUpperCase()
+    const num = String(Date.now()).slice(-6)
+    return `${prefix}-${num}`
+  },
+
+  generateBarcode: () => {
+    const nums = Array.from({ length: 12 }, () => Math.floor(Math.random() * 10)).join("")
+    return nums
+  },
+
+  getNextProductId: () => {
+    const { user } = useAuth.getState()
+    if (!user) return Date.now()
+    const data = loadUserDataFromStorage(user.id)
+    return data.nextProductId || Date.now()
+  },
+
+  addMenuItem: (m: MenuItem) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.menuItems.push(m)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ menuItems: [...s.menuItems, m] }))
+  },
+  updateMenuItem: (m: MenuItem) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.menuItems = data.menuItems.map((x) => (x.id === m.id ? m : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ menuItems: s.menuItems.map((x) => (x.id === m.id ? m : x)) }))
+  },
+  deleteMenuItem: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.menuItems = data.menuItems.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ menuItems: s.menuItems.filter((x) => x.id !== id) }))
+  },
+
+  addTable: (t: Table) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.tables.push(t)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ tables: [...s.tables, t] }))
+  },
+  updateTable: (t: Table) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.tables = data.tables.map((x) => (x.id === t.id ? t : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ tables: s.tables.map((x) => (x.id === t.id ? t : x)) }))
+  },
+  deleteTable: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.tables = data.tables.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ tables: s.tables.filter((x) => x.id !== id) }))
+  },
+
+  addEcomChannel: (c: EcomChannel) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.ecomChannels.push(c)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ ecomChannels: [...s.ecomChannels, c] }))
+  },
+  updateEcomChannel: (c: EcomChannel) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.ecomChannels = data.ecomChannels.map((x) => (x.id === c.id ? c : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ ecomChannels: s.ecomChannels.map((x) => (x.id === c.id ? c : x)) }))
+  },
+  deleteEcomChannel: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.ecomChannels = data.ecomChannels.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ ecomChannels: s.ecomChannels.filter((x) => x.id !== id) }))
+  },
+
+  addReorderRule: (r: ReorderRule) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.reorderRules.push(r)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ reorderRules: [...s.reorderRules, r] }))
+  },
+  updateReorderRule: (r: ReorderRule) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.reorderRules = data.reorderRules.map((x) => (x.id === r.id ? r : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ reorderRules: s.reorderRules.map((x) => (x.id === r.id ? r : x)) }))
+  },
+  deleteReorderRule: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.reorderRules = data.reorderRules.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ reorderRules: s.reorderRules.filter((x) => x.id !== id) }))
+  },
+
+  addWarehouse: (w: Warehouse) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.warehouses.push(w)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ warehouses: [...s.warehouses, w] }))
+  },
+  updateWarehouse: (w: Warehouse) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.warehouses = data.warehouses.map((x) => (x.id === w.id ? w : x))
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ warehouses: s.warehouses.map((x) => (x.id === w.id ? w : x)) }))
+  },
+  deleteWarehouse: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.warehouses = data.warehouses.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ warehouses: s.warehouses.filter((x) => x.id !== id) }))
+  },
+
+  addShipment: (s: Shipment) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.shipments.push(s)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ shipments: [...s_.shipments, s] }))
+  },
+  updateShipment: (s: Shipment) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.shipments = data.shipments.map((x) => (x.id === s.id ? s : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ shipments: s_.shipments.map((x) => (x.id === s.id ? s : x)) }))
+  },
+  deleteShipment: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.shipments = data.shipments.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ shipments: s.shipments.filter((x) => x.id !== id) }))
+  },
+
+  addSerialBatch: (s: SerialBatch) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.serialBatches.push(s)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ serialBatches: [...s_.serialBatches, s] }))
+  },
+  updateSerialBatch: (s: SerialBatch) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.serialBatches = data.serialBatches.map((x) => (x.id === s.id ? s : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ serialBatches: s_.serialBatches.map((x) => (x.id === s.id ? s : x)) }))
+  },
+  deleteSerialBatch: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.serialBatches = data.serialBatches.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ serialBatches: s.serialBatches.filter((x) => x.id !== id) }))
+  },
+
+  addBOM: (b: BOM) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.boms.push(b)
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ boms: [...s_.boms, b] }))
+  },
+  updateBOM: (b: BOM) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.boms = data.boms.map((x) => (x.id === b.id ? b : x))
+    saveUserDataToStorage(user.id, data)
+    set((s_) => ({ boms: s_.boms.map((x) => (x.id === b.id ? b : x)) }))
+  },
+  deleteBOM: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    const data = loadUserDataFromStorage(user.id)
+    data.boms = data.boms.filter((x) => x.id !== id)
+    saveUserDataToStorage(user.id, data)
+    set((s) => ({ boms: s.boms.filter((x) => x.id !== id) }))
+  },
+}))
