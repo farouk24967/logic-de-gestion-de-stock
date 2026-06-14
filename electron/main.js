@@ -59,8 +59,9 @@ function serveStatic(dir) {
 
       fs.readFile(filePath, (err, data) => {
         if (err) {
-          res.writeHead(500)
-          res.end("Internal Server Error")
+          console.error(`[serveStatic] 500: ${req.url} → ${filePath}: ${err.message}`)
+          res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" })
+          res.end(`Internal Server Error: ${filePath}`)
           return
         }
         res.writeHead(200, { "Content-Type": contentType })
