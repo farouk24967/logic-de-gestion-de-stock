@@ -339,6 +339,19 @@ export const useAuth = create<AuthState>((set, get) => ({
     const user = users.find((u) => u.username === username)
     if (!user || passwords[username] !== password) return false
     const mapped: User = { id: String(user.id), username: user.username }
+    if (isSupabaseConfigured && supabase) {
+      const email = `${username}@inventra.app`
+      const { error: signUpError } = await supabase.auth.signUp({ email, password })
+      if (!signUpError) {
+        const { data: sessionData } = await supabase.auth.getSession()
+        const authUser = sessionData.session?.user
+        if (authUser) {
+          mapped.id = authUser.id
+          const localData = loadUserDataFromStorage(user.id) || JSON.parse(JSON.stringify(EMPTY_DATA))
+          await saveUserDataToSupabase(authUser.id, localData)
+        }
+      }
+    }
     set({ user: mapped })
     saveCurrentUser(mapped)
     return true
