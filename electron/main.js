@@ -41,7 +41,10 @@ function serveStatic(dir) {
       const ext = path.extname(filePath)
       const hasExtension = ext !== ""
 
-      if (!fs.existsSync(filePath)) {
+      try {
+        const stat = fs.statSync(filePath)
+        if (stat.isDirectory()) throw new Error("is directory")
+      } catch {
         if (!hasExtension) {
           const htmlPath = path.join(dir, url + ".html")
           if (fs.existsSync(htmlPath)) {
