@@ -28,7 +28,7 @@ export default function LoginPage() {
     })()
   }, [])
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
     if (!username.trim() || !password.trim()) {
@@ -36,17 +36,13 @@ export default function LoginPage() {
       return
     }
     if (tab === "login") {
-      if (login(username, password)) {
-        window.location.href = "/"
-      } else {
-        setError("Nom d'utilisateur ou mot de passe incorrect")
-      }
+      const ok = await login(username, password)
+      if (ok) { window.location.href = "/" }
+      else { setError("Nom d'utilisateur ou mot de passe incorrect") }
     } else {
-      if (register(username, password)) {
-        window.location.href = "/"
-      } else {
-        setError("Ce nom d'utilisateur existe déjà")
-      }
+      const ok = await register(username, password)
+      if (ok) { window.location.href = "/" }
+      else { setError("Ce nom d'utilisateur existe déjà") }
     }
   }
 

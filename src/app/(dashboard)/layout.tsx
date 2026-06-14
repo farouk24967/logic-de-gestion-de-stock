@@ -13,7 +13,7 @@ import { useAuth, useData, initStorage } from "@/lib/store"
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const { user, logout } = useAuth()
+  const { user, logout, restoreSession, loading } = useAuth()
   const data = useData()
   const { products, notifications, loadUserData, markNotificationRead, clearNotifications, settings } = data
   const [notifOpen, setNotifOpen] = useState(false)
@@ -21,12 +21,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     initStorage()
+    restoreSession()
+  }, [restoreSession])
+
+  useEffect(() => {
+    if (loading) return
     if (!user) {
-      window.location.href = "/login.html"
+      window.location.href = "/login"
     } else {
       loadUserData(user.id)
     }
-  }, [user, loadUserData])
+  }, [user, loading, loadUserData])
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -152,7 +157,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <span className="text-sm text-muted-foreground hidden sm:block">{user.username}</span>
             <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center text-sm font-medium">{initials}</div>
-            <button onClick={() => { logout(); window.location.href = "/login.html" }}
+            <button onClick={() => { logout(); window.location.href = "/login" }}
               className="cursor-pointer h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors" title="Déconnexion">
               <LogOut size={18} />
             </button>

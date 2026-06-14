@@ -51,7 +51,7 @@ export default function SettingsPage() {
     delete passwords[user.username]
     localStorage.setItem("app_passwords", JSON.stringify(passwords))
     logout()
-    window.location.href = "/login.html"
+    window.location.href = "/login"
   }
 
   return (

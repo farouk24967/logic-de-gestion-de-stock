@@ -1,6 +1,7 @@
 "use client"
 
 import { create } from "zustand"
+import { supabase, isSupabaseConfigured, fetchUserData, saveUserDataToSupabase } from "./supabase"
 
 declare global {
   interface Window {
@@ -77,7 +78,7 @@ export function checkForDataLoss(): { lost: boolean; hasBackup: boolean } {
   }
 }
 
-export type User = { id: number; username: string }
+export type User = { id: string; username: string }
 
 export type Product = {
   id: number; name: string; sku: string; barcode: string; category: string
@@ -204,10 +205,11 @@ type UserData = {
 }
 
 type AuthState = {
-  user: User | null; users: User[]
-  login: (username: string, password: string) => boolean
-  register: (username: string, password: string) => boolean
+  user: User | null; loading: boolean
+  login: (username: string, password: string) => Promise<boolean>
+  register: (username: string, password: string) => Promise<boolean>
   logout: () => void
+  restoreSession: () => Promise<void>
 }
 
 type DataState = {
@@ -219,7 +221,7 @@ type DataState = {
   ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
   warehouses: Warehouse[]; shipments: Shipment[]
   serialBatches: SerialBatch[]; boms: BOM[]
-  loadUserData: (userId: number) => void
+  loadUserData: (userId: string) => Promise<void>
   addProduct: (p: Product) => void; updateProduct: (p: Product) => void; deleteProduct: (id: number) => void
   addCustomer: (c: Customer) => void; updateCustomer: (c: Customer) => void; deleteCustomer: (id: number) => void
   addSupplier: (s: Supplier) => void; updateSupplier: (s: Supplier) => void; deleteSupplier: (id: number) => void
@@ -268,28 +270,20 @@ const EMPTY_DATA: UserData = {
   serialBatches: [], boms: [],
 }
 
-function loadUsers(): User[] {
-  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
-}
-function saveUsers(users: User[]) { saveToBoth("app_users", users) }
-
-function loadUserDataFromStorage(userId: number): UserData {
+function loadUserDataFromStorage(userId: string): UserData | null {
   try {
     const raw = localStorage.getItem(`app_data_${userId}`)
     if (raw) return JSON.parse(raw)
   } catch {}
-  return JSON.parse(JSON.stringify(EMPTY_DATA))
-}
-function saveUserDataToStorage(userId: number, data: UserData) {
-  saveToBoth(`app_data_${userId}`, data)
-  autoBackup()
+  return null
 }
 
-function loadPasswords(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
-}
-function savePasswords(passwords: Record<string, string>) {
-  saveToBoth("app_passwords", passwords)
+function saveUserDataToStorage(userId: string, data: UserData) {
+  saveToBoth(`app_data_${userId}`, data)
+  autoBackup()
+  if (isSupabaseConfigured && supabase) {
+    saveUserDataToSupabase(userId, data)
+  }
 }
 
 function loadCurrentUser(): User | null {
@@ -314,23 +308,57 @@ export async function initStorage() {
   checkForDataLoss()
 }
 
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedSyncToSupabase(userId: string, data: UserData) {
+  if (!isSupabaseConfigured || !supabase) return
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    saveUserDataToSupabase(userId, data)
+  }, 500)
+}
+
 export const useAuth = create<AuthState>((set, get) => ({
   user: loadCurrentUser(),
-  users: loadUsers(),
-  login: (username: string, password: string) => {
-    const { users } = get()
+  loading: true,
+  login: async (username: string, password: string) => {
+    if (isSupabaseConfigured && supabase) {
+      const email = `${username}@inventra.app`
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) return false
+      const { data: sessionData } = await supabase.auth.getSession()
+      const authUser = sessionData.session?.user
+      if (!authUser) return false
+      const user: User = { id: authUser.id, username }
+      set({ user })
+      saveCurrentUser(user)
+      return true
+    }
+    const users = loadUsers()
     const passwords = loadPasswords()
     const user = users.find((u) => u.username === username)
-    if (!user) return false
-    if (passwords[username] !== password) return false
-    set({ user })
-    saveCurrentUser(user)
+    if (!user || passwords[username] !== password) return false
+    const mapped: User = { id: String(user.id), username: user.username }
+    set({ user: mapped })
+    saveCurrentUser(mapped)
     return true
   },
-  register: (username: string, password: string) => {
-    const { users } = get()
+  register: async (username: string, password: string) => {
+    if (isSupabaseConfigured && supabase) {
+      const email = `${username}@inventra.app`
+      const { error } = await supabase.auth.signUp({ email, password })
+      if (error) return false
+      const { data: sessionData } = await supabase.auth.getSession()
+      const authUser = sessionData.session?.user
+      if (!authUser) return false
+      const user: User = { id: authUser.id, username }
+      saveUserDataToSupabase(authUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
+      set({ user })
+      saveCurrentUser(user)
+      return true
+    }
+    const users = loadUsers()
     if (users.find((u) => u.username === username)) return false
-    const newUser: User = { id: Date.now(), username }
+    const newUser: User = { id: String(Date.now()), username }
     const newUsers = [...users, newUser]
     const passwords = loadPasswords()
     passwords[username] = password
@@ -341,8 +369,50 @@ export const useAuth = create<AuthState>((set, get) => ({
     saveCurrentUser(newUser)
     return true
   },
-  logout: () => { set({ user: null }); saveCurrentUser(null) },
+  logout: () => {
+    if (isSupabaseConfigured && supabase) {
+      supabase.auth.signOut()
+    }
+    set({ user: null })
+    saveCurrentUser(null)
+  },
+  restoreSession: async () => {
+    if (isSupabaseConfigured && supabase) {
+      const { data: sessionData } = await supabase.auth.getSession()
+      if (sessionData.session?.user) {
+        const authUser = sessionData.session.user
+        const username = authUser.email?.replace("@inventra.app", "") || "user"
+        set({ user: { id: authUser.id, username }, loading: false })
+        saveCurrentUser({ id: authUser.id, username })
+        return
+      }
+    }
+    const stored = loadCurrentUser()
+    if (stored) {
+      set({ user: stored, loading: false })
+    } else {
+      set({ loading: false })
+    }
+  },
 }))
+
+function loadUsers(): User[] {
+  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
+}
+function saveUsers(users: User[]) { saveToBoth("app_users", users) }
+
+function loadPasswords(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
+}
+function savePasswords(passwords: Record<string, string>) {
+  saveToBoth("app_passwords", passwords)
+}
+
+function withSync(userId: string, mutate: (data: UserData) => void) {
+  const data = loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
+  mutate(data)
+  saveUserDataToStorage(userId, data)
+}
 
 export const useData = create<DataState>((set, get) => ({
   products: [], customers: [], suppliers: [], employees: [], sales: [],
@@ -353,211 +423,205 @@ export const useData = create<DataState>((set, get) => ({
   warehouses: [], shipments: [],
   serialBatches: [], boms: [],
 
-  loadUserData: (userId: number) => {
-    const data = loadUserDataFromStorage(userId)
+  loadUserData: async (userId: string) => {
+    let data: UserData | null = null
+    if (isSupabaseConfigured && supabase) {
+      data = await fetchUserData(userId)
+    }
+    if (!data) {
+      data = loadUserDataFromStorage(userId)
+    }
+    if (!data) {
+      data = JSON.parse(JSON.stringify(EMPTY_DATA))
+      saveUserDataToStorage(userId, data)
+    }
     set({ ...data })
   },
 
   addProduct: (p: Product) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.products.push(p)
-    data.nextProductId = p.id + 1
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.products.push(p)
+      data.nextProductId = p.id + 1
+    })
     set((s) => ({ products: [...s.products, p] }))
   },
-
   updateProduct: (p: Product) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.products = data.products.map((x) => (x.id === p.id ? p : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.products = data.products.map((x) => (x.id === p.id ? p : x))
+    })
     set((s) => ({ products: s.products.map((x) => (x.id === p.id ? p : x)) }))
   },
-
   deleteProduct: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.products = data.products.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.products = data.products.filter((x) => x.id !== id)
+    })
     set((s) => ({ products: s.products.filter((x) => x.id !== id) }))
   },
 
   addCustomer: (c: Customer) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.customers.push(c)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.customers.push(c) })
     set((s) => ({ customers: [...s.customers, c] }))
   },
   updateCustomer: (c: Customer) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.customers = data.customers.map((x) => (x.id === c.id ? c : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.customers = data.customers.map((x) => (x.id === c.id ? c : x))
+    })
     set((s) => ({ customers: s.customers.map((x) => (x.id === c.id ? c : x)) }))
   },
   deleteCustomer: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.customers = data.customers.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.customers = data.customers.filter((x) => x.id !== id)
+    })
     set((s) => ({ customers: s.customers.filter((x) => x.id !== id) }))
   },
 
   addSupplier: (s: Supplier) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.suppliers.push(s)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.suppliers.push(s) })
     set((s_) => ({ suppliers: [...s_.suppliers, s] }))
   },
   updateSupplier: (s: Supplier) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.suppliers = data.suppliers.map((x) => (x.id === s.id ? s : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.suppliers = data.suppliers.map((x) => (x.id === s.id ? s : x))
+    })
     set((s_) => ({ suppliers: s_.suppliers.map((x) => (x.id === s.id ? s : x)) }))
   },
   deleteSupplier: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.suppliers = data.suppliers.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.suppliers = data.suppliers.filter((x) => x.id !== id)
+    })
     set((s) => ({ suppliers: s.suppliers.filter((x) => x.id !== id) }))
   },
 
   addEmployee: (e: Employee) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.employees.push(e)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.employees.push(e) })
     set((s_) => ({ employees: [...s_.employees, e] }))
   },
   updateEmployee: (e: Employee) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.employees = data.employees.map((x) => (x.id === e.id ? e : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.employees = data.employees.map((x) => (x.id === e.id ? e : x))
+    })
     set((s_) => ({ employees: s_.employees.map((x) => (x.id === e.id ? e : x)) }))
   },
   deleteEmployee: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.employees = data.employees.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.employees = data.employees.filter((x) => x.id !== id)
+    })
     set((s) => ({ employees: s.employees.filter((x) => x.id !== id) }))
   },
 
   addSale: (s: Sale) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.sales.push(s)
-    if (s.couponId) {
-      data.coupons = data.coupons.map((c) =>
-        c.id === s.couponId ? { ...c, usedCount: c.usedCount + 1 } : c
-      )
-    }
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.sales.push(s)
+      if (s.couponId) {
+        data.coupons = data.coupons.map((c) =>
+          c.id === s.couponId ? { ...c, usedCount: c.usedCount + 1 } : c
+        )
+      }
+    })
     set((s_) => ({ sales: [...s_.sales, s] }))
   },
 
   addExpense: (e: Expense) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.expenses.push(e)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.expenses.push(e) })
     set((s_) => ({ expenses: [...s_.expenses, e] }))
   },
   deleteExpense: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.expenses = data.expenses.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.expenses = data.expenses.filter((x) => x.id !== id)
+    })
     set((s) => ({ expenses: s.expenses.filter((x) => x.id !== id) }))
   },
 
   addCoupon: (c: Coupon) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.coupons.push(c)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.coupons.push(c) })
     set((s_) => ({ coupons: [...s_.coupons, c] }))
   },
   updateCoupon: (c: Coupon) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.coupons = data.coupons.map((x) => (x.id === c.id ? c : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.coupons = data.coupons.map((x) => (x.id === c.id ? c : x))
+    })
     set((s_) => ({ coupons: s_.coupons.map((x) => (x.id === c.id ? c : x)) }))
   },
   deleteCoupon: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.coupons = data.coupons.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.coupons = data.coupons.filter((x) => x.id !== id)
+    })
     set((s) => ({ coupons: s.coupons.filter((x) => x.id !== id) }))
   },
 
   addCategory: (c: Category) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.categories.push(c)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.categories.push(c) })
     set((s_) => ({ categories: [...s_.categories, c] }))
   },
   updateCategory: (c: Category) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.categories = data.categories.map((x) => (x.id === c.id ? c : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.categories = data.categories.map((x) => (x.id === c.id ? c : x))
+    })
     set((s_) => ({ categories: s_.categories.map((x) => (x.id === c.id ? c : x)) }))
   },
   deleteCategory: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.categories = data.categories.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.categories = data.categories.filter((x) => x.id !== id)
+    })
     set((s) => ({ categories: s.categories.filter((x) => x.id !== id) }))
   },
 
   addNotification: (n: Notification) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.notifications.unshift(n)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.notifications.unshift(n) })
     set((s_) => ({ notifications: [n, ...s_.notifications] }))
   },
   markNotificationRead: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.notifications = data.notifications.map((n) =>
-      n.id === id ? { ...n, read: true } : n
-    )
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.notifications = data.notifications.map((n) =>
+        n.id === id ? { ...n, read: true } : n
+      )
+    })
     set((s_) => ({
       notifications: s_.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n
@@ -567,29 +631,25 @@ export const useData = create<DataState>((set, get) => ({
   clearNotifications: () => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.notifications = []
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.notifications = [] })
     set({ notifications: [] })
   },
 
   addInventoryMovement: (m: InventoryMovement) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.inventory.push(m)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.inventory.push(m) })
     set((s_) => ({ inventory: [...s_.inventory, m] }))
   },
 
   updateProductStock: (productId: number, quantity: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.products = data.products.map((p) =>
-      p.id === productId ? { ...p, stock: p.stock + quantity } : p
-    )
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.products = data.products.map((p) =>
+        p.id === productId ? { ...p, stock: p.stock + quantity } : p
+      )
+    })
     set((s) => ({
       products: s.products.map((p) =>
         p.id === productId ? { ...p, stock: p.stock + quantity } : p
@@ -600,9 +660,7 @@ export const useData = create<DataState>((set, get) => ({
   updateSettings: (s: StoreSettings) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.settings = s
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.settings = s })
     set({ settings: s })
   },
 
@@ -621,206 +679,190 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return Date.now()
     const data = loadUserDataFromStorage(user.id)
-    return data.nextProductId || Date.now()
+    return data?.nextProductId || Date.now()
   },
 
   addMenuItem: (m: MenuItem) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.menuItems.push(m)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.menuItems.push(m) })
     set((s) => ({ menuItems: [...s.menuItems, m] }))
   },
   updateMenuItem: (m: MenuItem) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.menuItems = data.menuItems.map((x) => (x.id === m.id ? m : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.menuItems = data.menuItems.map((x) => (x.id === m.id ? m : x))
+    })
     set((s) => ({ menuItems: s.menuItems.map((x) => (x.id === m.id ? m : x)) }))
   },
   deleteMenuItem: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.menuItems = data.menuItems.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.menuItems = data.menuItems.filter((x) => x.id !== id)
+    })
     set((s) => ({ menuItems: s.menuItems.filter((x) => x.id !== id) }))
   },
 
   addTable: (t: Table) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.tables.push(t)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.tables.push(t) })
     set((s) => ({ tables: [...s.tables, t] }))
   },
   updateTable: (t: Table) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.tables = data.tables.map((x) => (x.id === t.id ? t : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.tables = data.tables.map((x) => (x.id === t.id ? t : x))
+    })
     set((s) => ({ tables: s.tables.map((x) => (x.id === t.id ? t : x)) }))
   },
   deleteTable: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.tables = data.tables.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.tables = data.tables.filter((x) => x.id !== id)
+    })
     set((s) => ({ tables: s.tables.filter((x) => x.id !== id) }))
   },
 
   addEcomChannel: (c: EcomChannel) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.ecomChannels.push(c)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.ecomChannels.push(c) })
     set((s) => ({ ecomChannels: [...s.ecomChannels, c] }))
   },
   updateEcomChannel: (c: EcomChannel) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.ecomChannels = data.ecomChannels.map((x) => (x.id === c.id ? c : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.ecomChannels = data.ecomChannels.map((x) => (x.id === c.id ? c : x))
+    })
     set((s) => ({ ecomChannels: s.ecomChannels.map((x) => (x.id === c.id ? c : x)) }))
   },
   deleteEcomChannel: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.ecomChannels = data.ecomChannels.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.ecomChannels = data.ecomChannels.filter((x) => x.id !== id)
+    })
     set((s) => ({ ecomChannels: s.ecomChannels.filter((x) => x.id !== id) }))
   },
 
   addReorderRule: (r: ReorderRule) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.reorderRules.push(r)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.reorderRules.push(r) })
     set((s) => ({ reorderRules: [...s.reorderRules, r] }))
   },
   updateReorderRule: (r: ReorderRule) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.reorderRules = data.reorderRules.map((x) => (x.id === r.id ? r : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.reorderRules = data.reorderRules.map((x) => (x.id === r.id ? r : x))
+    })
     set((s) => ({ reorderRules: s.reorderRules.map((x) => (x.id === r.id ? r : x)) }))
   },
   deleteReorderRule: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.reorderRules = data.reorderRules.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.reorderRules = data.reorderRules.filter((x) => x.id !== id)
+    })
     set((s) => ({ reorderRules: s.reorderRules.filter((x) => x.id !== id) }))
   },
 
   addWarehouse: (w: Warehouse) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.warehouses.push(w)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.warehouses.push(w) })
     set((s) => ({ warehouses: [...s.warehouses, w] }))
   },
   updateWarehouse: (w: Warehouse) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.warehouses = data.warehouses.map((x) => (x.id === w.id ? w : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.warehouses = data.warehouses.map((x) => (x.id === w.id ? w : x))
+    })
     set((s) => ({ warehouses: s.warehouses.map((x) => (x.id === w.id ? w : x)) }))
   },
   deleteWarehouse: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.warehouses = data.warehouses.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.warehouses = data.warehouses.filter((x) => x.id !== id)
+    })
     set((s) => ({ warehouses: s.warehouses.filter((x) => x.id !== id) }))
   },
 
   addShipment: (s: Shipment) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.shipments.push(s)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.shipments.push(s) })
     set((s_) => ({ shipments: [...s_.shipments, s] }))
   },
   updateShipment: (s: Shipment) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.shipments = data.shipments.map((x) => (x.id === s.id ? s : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.shipments = data.shipments.map((x) => (x.id === s.id ? s : x))
+    })
     set((s_) => ({ shipments: s_.shipments.map((x) => (x.id === s.id ? s : x)) }))
   },
   deleteShipment: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.shipments = data.shipments.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.shipments = data.shipments.filter((x) => x.id !== id)
+    })
     set((s) => ({ shipments: s.shipments.filter((x) => x.id !== id) }))
   },
 
   addSerialBatch: (s: SerialBatch) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.serialBatches.push(s)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.serialBatches.push(s) })
     set((s_) => ({ serialBatches: [...s_.serialBatches, s] }))
   },
   updateSerialBatch: (s: SerialBatch) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.serialBatches = data.serialBatches.map((x) => (x.id === s.id ? s : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.serialBatches = data.serialBatches.map((x) => (x.id === s.id ? s : x))
+    })
     set((s_) => ({ serialBatches: s_.serialBatches.map((x) => (x.id === s.id ? s : x)) }))
   },
   deleteSerialBatch: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.serialBatches = data.serialBatches.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.serialBatches = data.serialBatches.filter((x) => x.id !== id)
+    })
     set((s) => ({ serialBatches: s.serialBatches.filter((x) => x.id !== id) }))
   },
 
   addBOM: (b: BOM) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.boms.push(b)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => { data.boms.push(b) })
     set((s_) => ({ boms: [...s_.boms, b] }))
   },
   updateBOM: (b: BOM) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.boms = data.boms.map((x) => (x.id === b.id ? b : x))
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.boms = data.boms.map((x) => (x.id === b.id ? b : x))
+    })
     set((s_) => ({ boms: s_.boms.map((x) => (x.id === b.id ? b : x)) }))
   },
   deleteBOM: (id: number) => {
     const { user } = useAuth.getState()
     if (!user) return
-    const data = loadUserDataFromStorage(user.id)
-    data.boms = data.boms.filter((x) => x.id !== id)
-    saveUserDataToStorage(user.id, data)
+    withSync(user.id, (data) => {
+      data.boms = data.boms.filter((x) => x.id !== id)
+    })
     set((s) => ({ boms: s.boms.filter((x) => x.id !== id) }))
   },
 }))
