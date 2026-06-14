@@ -8,7 +8,7 @@ import { useAuth, useData, StoreSettings } from "@/lib/store"
 import { Package, User, Camera, Globe, Mail, Phone, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check } from "lucide-react"
 
 export default function SettingsPage() {
-  const { user, logout } = useAuth()
+  const { user, logout, deleteAccount } = useAuth()
   const { settings, updateSettings } = useData()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [form, setForm] = useState<StoreSettings>({ ...settings })
@@ -41,17 +41,13 @@ export default function SettingsPage() {
     reader.readAsDataURL(file)
   }
 
-  const handleDeleteAccount = () => {
+  const handleDeleteAccount = async () => {
     if (!user) return
-    const users = JSON.parse(localStorage.getItem("app_users") || "[]")
-    const filtered = users.filter((u: { id: number }) => u.id !== user.id)
-    localStorage.setItem("app_users", JSON.stringify(filtered))
+    const ok = await deleteAccount()
     localStorage.removeItem(`app_data_${user.id}`)
-    const passwords = JSON.parse(localStorage.getItem("app_passwords") || "{}")
-    delete passwords[user.username]
-    localStorage.setItem("app_passwords", JSON.stringify(passwords))
-    logout()
-    window.location.href = "/login"
+    localStorage.removeItem(`backup_app_data_${user.id}`)
+    localStorage.removeItem("app_current_user")
+    if (ok) window.location.href = "/login"
   }
 
   return (

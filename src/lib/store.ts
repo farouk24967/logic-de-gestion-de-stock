@@ -210,6 +210,7 @@ type AuthState = {
   register: (username: string, password: string) => Promise<boolean>
   logout: () => void
   restoreSession: () => Promise<void>
+  deleteAccount: () => Promise<boolean>
 }
 
 type DataState = {
@@ -375,6 +376,15 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     set({ user: null })
     saveCurrentUser(null)
+  },
+  deleteAccount: async () => {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc("delete_my_account")
+      if (error) return false
+    }
+    removeFromBoth("app_current_user")
+    set({ user: null, loading: false })
+    return true
   },
   restoreSession: async () => {
     if (isSupabaseConfigured && supabase) {
