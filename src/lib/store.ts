@@ -360,7 +360,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (isSupabaseConfigured && supabase) {
       const email = `${username}@inventra.app`
       const { error } = await supabase.auth.signUp({ email, password })
-      if (error) return false
+      if (error) { console.error("Supabase signUp error:", error); return false }
       const { data: sessionData } = await supabase.auth.getSession()
       const authUser = sessionData.session?.user
       if (!authUser) return false
