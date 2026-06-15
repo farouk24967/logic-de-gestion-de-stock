@@ -37,12 +37,12 @@ export default function LoginPage() {
     }
     if (tab === "login") {
       const ok = await login(username, password)
-      if (ok) { window.location.href = "/" }
-      else { setError("Nom d'utilisateur ou mot de passe incorrect") }
+      if (ok === true) { window.location.href = "/" }
+      else { setError(typeof ok === "string" ? ok : "Nom d'utilisateur ou mot de passe incorrect") }
     } else {
       const ok = await register(username, password)
-      if (ok) { window.location.href = "/" }
-      else { setError("Ce nom d'utilisateur existe déjà") }
+      if (ok === true) { window.location.href = "/" }
+      else { setError(typeof ok === "string" ? ok : "Ce nom d'utilisateur existe déjà") }
     }
   }
 

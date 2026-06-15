@@ -206,8 +206,8 @@ type UserData = {
 
 type AuthState = {
   user: User | null; loading: boolean
-  login: (username: string, password: string) => Promise<boolean>
-  register: (username: string, password: string) => Promise<boolean>
+  login: (username: string, password: string) => Promise<boolean | string>
+  register: (username: string, password: string) => Promise<boolean | string>
   logout: () => void
   restoreSession: () => Promise<void>
   deleteAccount: () => Promise<boolean>
@@ -325,7 +325,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (isSupabaseConfigured && supabase) {
       const email = `${username}@inventra.app`
       const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) return false
+      if (error) return error.message || "Identifiants incorrects"
       const { data: sessionData } = await supabase.auth.getSession()
       const authUser = sessionData.session?.user
       if (!authUser) return false
@@ -337,7 +337,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     const users = loadUsers()
     const passwords = loadPasswords()
     const user = users.find((u) => u.username === username)
-    if (!user || passwords[username] !== password) return false
+    if (!user || passwords[username] !== password) return "Nom d'utilisateur ou mot de passe incorrect"
     const mapped: User = { id: String(user.id), username: user.username }
     if (isSupabaseConfigured && supabase) {
       const email = `${username}@inventra.app`
@@ -360,7 +360,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (isSupabaseConfigured && supabase) {
       const email = `${username}@inventra.app`
       const { error } = await supabase.auth.signUp({ email, password })
-      if (error) { console.error("Supabase signUp error:", error); return false }
+      if (error) { console.error("Supabase signUp error:", error); return error.message || "Erreur inconnue" }
       const { data: sessionData } = await supabase.auth.getSession()
       const authUser = sessionData.session?.user
       if (!authUser) return false
