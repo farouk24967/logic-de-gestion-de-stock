@@ -7,7 +7,7 @@ import {
   Package, LayoutDashboard, Users, ShoppingCart, Settings, Truck,
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
-  Factory, Barcode,
+  Factory, Barcode, BarChart3,
 } from "lucide-react"
 import { useAuth, useData, initStorage } from "@/lib/store"
 
@@ -63,6 +63,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <NavItem href="/" icon={<LayoutDashboard size={20} />} label="Tableau de Bord" active={pathname === "/"} />
           <NavItem href="/ai" icon={<Sparkles size={20} />} label="Assistant IA" active={pathname === "/ai"} />
           <NavItem href="/scan" icon={<Barcode size={20} />} label="Scan" active={pathname === "/scan"} />
+          <NavItem href="/analytics" icon={<BarChart3 size={20} />} label="Analyses" active={pathname === "/analytics"} />
 
           <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Catalogue</p>
           <NavItem href="/products" icon={<Package size={20} />} label="Produits" active={pathname === "/products"} badge={outOfStock.length > 0 ? outOfStock.length.toString() : undefined} />
