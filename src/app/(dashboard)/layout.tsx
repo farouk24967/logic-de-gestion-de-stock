@@ -7,7 +7,7 @@ import {
   Package, LayoutDashboard, Users, ShoppingCart, Settings, Truck,
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
-  Factory, Barcode, BarChart3,
+  Factory, Barcode, BarChart3, Pill, Activity, Receipt
 } from "lucide-react"
 import { useAuth, useData, initStorage } from "@/lib/store"
 
@@ -96,6 +96,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Industriel</p>
               <NavItem href="/industrial" icon={<Factory size={20} />} label="Production" active={pathname === "/industrial"} />
+            </>
+          )}
+
+          {settings.businessType === "pharma" && (
+            <>
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pharmacie</p>
+              <NavItem href="/pharma" icon={<Activity size={20} />} label="Tableau de Bord" active={pathname === "/pharma"} />
+              <NavItem href="/pharma/stock" icon={<Pill size={20} />} label="Stock Médicaments" active={pathname === "/pharma/stock"} />
+              <NavItem href="/pharma/ventes" icon={<Receipt size={20} />} label="Historique Ventes" active={pathname === "/pharma/ventes"} />
             </>
           )}
 

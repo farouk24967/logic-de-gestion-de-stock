@@ -124,7 +124,7 @@ export type Expense = {
   date: string; notes: string
 }
 
-export type BusinessType = "retail" | "restaurant" | "ecommerce" | "logistics" | "industrial"
+export type BusinessType = "retail" | "restaurant" | "ecommerce" | "logistics" | "industrial" | "pharma"
 
 export type MenuItem = {
   id: number; name: string; description: string; price: number; cost: number
@@ -173,6 +173,33 @@ export type BOM = {
   totalCost: number; outputQuantity: number; notes: string
 }
 
+export type PharmaStock = {
+  id: number
+  medicamentId: number
+  nomMarque: string
+  dci: string
+  forme: string
+  dosage: string
+  numLot: string
+  dateExpiration: string
+  quantite: number
+  prixAchat: number
+  prixVente: number
+  emplacement: string
+  fournisseurId?: number
+  dateEntree: string
+  seuilAlerte: number
+}
+
+export type PharmaVente = {
+  id: number
+  date: string
+  items: { stockId: number; nom: string; quantite: number; prixUnitaire: number }[]
+  total: number
+  ordonnance: boolean
+  clientId?: number
+}
+
 export type Coupon = {
   id: number; code: string; discount: number; type: "percentage" | "fixed"
   minAmount: number; usageLimit: number; usedCount: number; active: boolean
@@ -202,6 +229,7 @@ type UserData = {
   ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
   warehouses: Warehouse[]; shipments: Shipment[]
   serialBatches: SerialBatch[]; boms: BOM[]
+  pharmaStock: PharmaStock[]; pharmaVentes: PharmaVente[]
 }
 
 type AuthState = {
@@ -246,6 +274,10 @@ type DataState = {
   addShipment: (s: Shipment) => void; updateShipment: (s: Shipment) => void; deleteShipment: (id: number) => void
   addSerialBatch: (s: SerialBatch) => void; updateSerialBatch: (s: SerialBatch) => void; deleteSerialBatch: (id: number) => void
   addBOM: (b: BOM) => void; updateBOM: (b: BOM) => void; deleteBOM: (id: number) => void
+  pharmaStock: PharmaStock[]; pharmaVentes: PharmaVente[]
+  addPharmaStock: (p: PharmaStock) => void; updatePharmaStock: (p: PharmaStock) => void; deletePharmaStock: (id: number) => void
+  addPharmaVente: (v: PharmaVente) => void
+  updatePharmaStockQuantite: (stockId: number, quantite: number) => void
 }
 
 const DEFAULT_SETTINGS: StoreSettings = {
@@ -269,6 +301,7 @@ const EMPTY_DATA: UserData = {
   ecomChannels: [], reorderRules: [],
   warehouses: [], shipments: [],
   serialBatches: [], boms: [],
+  pharmaStock: [], pharmaVentes: [],
 }
 
 function loadUserDataFromStorage(userId: string): UserData | null {
@@ -445,6 +478,7 @@ export const useData = create<DataState>((set, get) => ({
   ecomChannels: [], reorderRules: [],
   warehouses: [], shipments: [],
   serialBatches: [], boms: [],
+  pharmaStock: [], pharmaVentes: [],
 
   loadUserData: async (userId: string) => {
     let data: UserData | null = null
@@ -887,5 +921,49 @@ export const useData = create<DataState>((set, get) => ({
       data.boms = data.boms.filter((x) => x.id !== id)
     })
     set((s) => ({ boms: s.boms.filter((x) => x.id !== id) }))
+  },
+
+  addPharmaStock: (p: PharmaStock) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => { data.pharmaStock.push(p) })
+    set((s) => ({ pharmaStock: [...s.pharmaStock, p] }))
+  },
+  updatePharmaStock: (p: PharmaStock) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => {
+      data.pharmaStock = data.pharmaStock.map((x) => (x.id === p.id ? p : x))
+    })
+    set((s) => ({ pharmaStock: s.pharmaStock.map((x) => (x.id === p.id ? p : x)) }))
+  },
+  deletePharmaStock: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => {
+      data.pharmaStock = data.pharmaStock.filter((x) => x.id !== id)
+    })
+    set((s) => ({ pharmaStock: s.pharmaStock.filter((x) => x.id !== id) }))
+  },
+  updatePharmaStockQuantite: (stockId: number, quantite: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => {
+      data.pharmaStock = data.pharmaStock.map((p) =>
+        p.id === stockId ? { ...p, quantite: p.quantite + quantite } : p
+      )
+    })
+    set((s) => ({
+      pharmaStock: s.pharmaStock.map((p) =>
+        p.id === stockId ? { ...p, quantite: p.quantite + quantite } : p
+      )
+    }))
+  },
+
+  addPharmaVente: (v: PharmaVente) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => { data.pharmaVentes.push(v) })
+    set((s) => ({ pharmaVentes: [...s.pharmaVentes, v] }))
   },
 }))

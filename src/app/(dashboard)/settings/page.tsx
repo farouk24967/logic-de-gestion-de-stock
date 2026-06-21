@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth, useData, StoreSettings } from "@/lib/store"
-import { Package, User, Camera, Globe, Mail, Phone, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check } from "lucide-react"
+import { Package, User, Camera, Globe, Mail, Phone, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
 
 export default function SettingsPage() {
   const { user, logout, deleteAccount } = useAuth()
@@ -174,6 +174,7 @@ export default function SettingsPage() {
                 { type: "ecommerce" as const, label: "E-commerce", icon: ShoppingBag, desc: "Canaux, Réappro" },
                 { type: "logistics" as const, label: "Logistique", icon: Truck, desc: "Entrepôts, Expéditions" },
                 { type: "industrial" as const, label: "Industriel", icon: Factory, desc: "BOM, Lots & Séries" },
+                { type: "pharma" as const, label: "Pharmacie", icon: Pill, desc: "Médicaments, Lots" },
               ].map((bt) => {
                 const Icon = bt.icon
                 const selected = form.businessType === bt.type
