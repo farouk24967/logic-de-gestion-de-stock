@@ -125,7 +125,7 @@ export default function POSPage() {
   )
 
   return (
-    <div className="flex gap-4 h-[calc(100vh-7rem)] animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="flex flex-col lg:flex-row gap-4 h-auto lg:h-[calc(100vh-7rem)] animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex-1 flex flex-col gap-4 min-w-0">
         <div className="flex items-center justify-between">
           <div>
@@ -193,7 +193,7 @@ export default function POSPage() {
         )}
       </div>
 
-      <div className="w-96 flex flex-col gap-3 shrink-0">
+      <div className="w-full lg:w-96 flex flex-col gap-3 shrink-0 h-[600px] lg:h-auto">
         <Card className="flex-1 flex flex-col bg-card/70 backdrop-blur border-border/50 shadow-xl overflow-hidden">
           <CardHeader className="pb-3 border-b border-border/50">
             <CardTitle className="flex items-center gap-2 text-lg">

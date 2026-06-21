@@ -59,22 +59,25 @@ export function searchMedicaments(
 
   const scored = data
     .map((med) => {
+      const nomMarque = (med.nomMarque || "").toLowerCase()
+      const dci = (med.dci || "").toLowerCase()
+      
       const fields = [
-        med.nomMarque.toLowerCase(),
-        med.dci.toLowerCase(),
-        med.code.toLowerCase(),
-        med.laboratoire.toLowerCase(),
-        med.forme.toLowerCase(),
-        med.dosage.toLowerCase(),
+        nomMarque,
+        dci,
+        (med.code || "").toLowerCase(),
+        (med.laboratoire || "").toLowerCase(),
+        (med.forme || "").toLowerCase(),
+        (med.dosage || "").toLowerCase(),
       ]
 
       let score = 0
 
       // Exact match on brand name = highest score
-      if (med.nomMarque.toLowerCase() === q) score += 100
+      if (nomMarque === q) score += 100
       // Starts with query
-      if (med.nomMarque.toLowerCase().startsWith(q)) score += 50
-      if (med.dci.toLowerCase().startsWith(q)) score += 40
+      if (nomMarque.startsWith(q)) score += 50
+      if (dci.startsWith(q)) score += 40
 
       // Each term found in any field adds points
       for (const term of terms) {

@@ -204,7 +204,7 @@ export default function SettingsPage() {
             <CardTitle className="flex items-center gap-2"><Globe className="h-5 w-5 text-primary" />Réseaux Sociaux & Contact</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <label className="text-sm font-medium flex items-center gap-2"><ExternalLink size={14} /> Facebook</label>
                     <Input value={form.facebook} onChange={(e) => setForm({ ...form, facebook: e.target.value })} placeholder="https://facebook.com/..." />

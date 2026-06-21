@@ -7,8 +7,10 @@ import {
   Package, LayoutDashboard, Users, ShoppingCart, Settings, Truck,
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
-  Factory, Barcode, BarChart3, Pill, Activity, Receipt
+  Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu
 } from "lucide-react"
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Button } from "@/components/ui/button"
 import { useAuth, useData, initStorage } from "@/lib/store"
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -48,17 +50,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const lowStock = products.filter((p) => p.stock > 0 && p.stock <= p.min_stock)
   const outOfStock = products.filter((p) => p.stock <= 0)
 
-  return (
-    <div className="flex h-screen w-full bg-muted/20">
-      <aside className="w-64 flex-col hidden md:flex border-r bg-background/80 backdrop-blur-xl">
-        <div className="p-6 flex items-center gap-3">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <Package className="h-5 w-5 text-primary-foreground" />
-          </div>
-          <span className="font-bold text-xl tracking-tight">Inventra</span>
-        </div>
 
-        <nav className="flex-1 px-4 space-y-1 overflow-y-auto">
+
+  const renderNav = () => (
+    <>
+        <nav className="flex-1 px-4 space-y-1 overflow-y-auto pb-4">
           <p className="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Vue d'ensemble</p>
           <NavItem href="/" icon={<LayoutDashboard size={20} />} label="Tableau de Bord" active={pathname === "/"} />
           <NavItem href="/ai" icon={<Sparkles size={20} />} label="Assistant IA" active={pathname === "/ai"} />
@@ -124,12 +120,44 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="p-4 mt-auto border-t">
           <NavItem href="/settings" icon={<Settings size={20} />} label="Paramètres" active={pathname === "/settings"} />
         </div>
+    </>
+  )
+
+  return (
+    <div className="flex h-screen w-full bg-muted/20">
+      <aside className="w-64 flex-col hidden md:flex border-r bg-background/80 backdrop-blur-xl">
+        <div className="p-6 flex items-center gap-3">
+          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+            <Package className="h-5 w-5 text-primary-foreground" />
+          </div>
+          <span className="font-bold text-xl tracking-tight">Inventra</span>
+        </div>
+        {renderNav()}
       </aside>
 
       <main className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-16 flex items-center justify-between px-6 border-b bg-background/50 backdrop-blur-sm">
-          <div className="flex items-center gap-4">
-            <h1 className="text-sm font-medium text-muted-foreground">{new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}</h1>
+        <header className="h-16 flex items-center justify-between px-4 sm:px-6 border-b bg-background/50 backdrop-blur-sm">
+          <div className="flex items-center gap-2 sm:gap-4">
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu className="h-5 w-5" />
+                  <span className="sr-only">Toggle Menu</span>
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="p-0 w-72 flex flex-col">
+                <div className="p-6 flex items-center gap-3 border-b">
+                  <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+                    <Package className="h-5 w-5 text-primary-foreground" />
+                  </div>
+                  <span className="font-bold text-xl tracking-tight">Inventra</span>
+                </div>
+                {renderNav()}
+              </SheetContent>
+            </Sheet>
+            <h1 className="text-xs sm:text-sm font-medium text-muted-foreground hidden sm:block">
+              {new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
+            </h1>
           </div>
           <div className="flex items-center gap-3">
             {/* Scan rapide */}
