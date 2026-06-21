@@ -21,19 +21,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef<HTMLDivElement>(null)
 
+  const [storageReady, setStorageReady] = useState(false)
+
   useEffect(() => {
-    initStorage()
-    restoreSession()
+    initStorage().then(() => {
+      setStorageReady(true)
+      restoreSession()
+    })
   }, [restoreSession])
 
   useEffect(() => {
-    if (loading) return
+    if (!storageReady || loading) return
     if (!user) {
       window.location.href = "/login"
     } else {
       loadUserData(user.id)
     }
-  }, [user, loading, loadUserData])
+  }, [user, loading, loadUserData, storageReady])
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {

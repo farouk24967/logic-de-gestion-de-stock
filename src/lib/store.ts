@@ -66,7 +66,7 @@ export function checkForDataLoss(): { lost: boolean; hasBackup: boolean } {
     const key = `app_data_${user.id}`
     const data = localStorage.getItem(key)
     const backup = localStorage.getItem(`backup_${key}`)
-    const lost = !data || data === "{}" || JSON.parse(data).products?.length === 0
+    const lost = !data || data === "{}"
     const hasBackup = !!backup && backup !== "{}"
     if (lost && hasBackup) {
       localStorage.setItem(key, backup)
@@ -333,11 +333,17 @@ function saveCurrentUser(user: User | null) {
 
 export async function initStorage() {
   if (isElectron) {
-    await Promise.all([
-      syncFromFileToLocal("app_users"),
-      syncFromFileToLocal("app_passwords"),
-      syncFromFileToLocal("app_current_user"),
-    ])
+    try {
+      const keys = await window.electronStorage!.keys()
+      await Promise.all(keys.map(key => syncFromFileToLocal(key)))
+    } catch (e) {
+      // Fallback if keys() fails
+      await Promise.all([
+        syncFromFileToLocal("app_users"),
+        syncFromFileToLocal("app_passwords"),
+        syncFromFileToLocal("app_current_user"),
+      ])
+    }
   }
   checkForDataLoss()
 }
@@ -465,7 +471,8 @@ function savePasswords(passwords: Record<string, string>) {
 }
 
 function withSync(userId: string, mutate: (data: UserData) => void) {
-  const data = loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
+  const rawData = loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
+  const data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...rawData }
   mutate(data)
   saveUserDataToStorage(userId, data)
 }
@@ -491,6 +498,8 @@ export const useData = create<DataState>((set, get) => ({
     if (!data) {
       data = JSON.parse(JSON.stringify(EMPTY_DATA))
       saveUserDataToStorage(userId, data)
+    } else {
+      data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...data }
     }
     set({ ...data })
   },
