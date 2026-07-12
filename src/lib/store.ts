@@ -579,15 +579,19 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', async () => {
+  const syncNow = async () => {
     const { user } = useAuth.getState();
-    if (user && isSupabaseConfigured) {
-      // Small timeout to ensure connection is actually stable
-      setTimeout(() => {
-        useData.getState().loadUserData(user.id);
-      }, 1000);
+    if (user && isSupabaseConfigured && navigator.onLine) {
+      useData.getState().loadUserData(user.id);
     }
+  };
+
+  window.addEventListener('online', () => {
+    setTimeout(syncNow, 1000);
   });
+
+  // Sync periodically every 15 seconds to ensure web changes are reflected on desktop seamlessly
+  setInterval(syncNow, 15000);
 }
 
 export const useData = create<DataState>((set, get) => ({
