@@ -81,6 +81,7 @@ export function checkForDataLoss(): { lost: boolean; hasBackup: boolean } {
 export type User = { id: string; username: string }
 
 export type Product = {
+  _updatedAt?: number;
   id: number; name: string; sku: string; barcode: string; category: string
   cost_price: number; selling_price: number; stock: number; min_stock: number
   image: string; images: string[]; notes: string; tags: string[]
@@ -88,22 +89,26 @@ export type Product = {
 }
 
 export type Customer = {
+  _updatedAt?: number;
   id: number; name: string; email: string; phone: string; address: string
   points: number; orders: number; lastPurchase: string; spent: number
   notes: string
 }
 
 export type Supplier = {
+  _updatedAt?: number;
   id: number; name: string; contact: string; email: string
   phone: string; address: string; notes: string
 }
 
 export type Employee = {
+  _updatedAt?: number;
   id: number; name: string; role: string; email: string; phone: string
   salary: number; hireDate: string
 }
 
 export type Sale = {
+  _updatedAt?: number;
   id: number
   items: { productId: number; name: string; price: number; quantity: number }[]
   total: number; discount: number; paymentMethod: string
@@ -111,15 +116,18 @@ export type Sale = {
 }
 
 export type InventoryMovement = {
+  _updatedAt?: number;
   id: number; productId: number; productName: string
   type: "in" | "out"; quantity: number; date: string; reason: string
 }
 
 export type Category = {
+  _updatedAt?: number;
   id: number; name: string; description: string; color: string
 }
 
 export type Expense = {
+  _updatedAt?: number;
   id: number; title: string; amount: number; category: string
   date: string; notes: string
 }
@@ -127,6 +135,7 @@ export type Expense = {
 export type BusinessType = "retail" | "restaurant" | "ecommerce" | "logistics" | "industrial" | "pharma"
 
 export type MenuItem = {
+  _updatedAt?: number;
   id: number; name: string; description: string; price: number; cost: number
   category: string; image: string; available: boolean
   ingredients: { productId: number; name: string; quantity: number; unit: string }[]
@@ -134,27 +143,32 @@ export type MenuItem = {
 }
 
 export type Table = {
+  _updatedAt?: number;
   id: number; name: string; seats: number; status: "free" | "occupied" | "reserved"
   server: string; orderId?: number
 }
 
 export type EcomChannel = {
+  _updatedAt?: number;
   id: number; name: string; type: "shopify" | "woocommerce" | "etsy" | "amazon" | "manual"
   url: string; syncStock: boolean; lastSync: string
 }
 
 export type ReorderRule = {
+  _updatedAt?: number;
   id: number; productId: number; productName: string
   minStock: number; maxStock: number; quantity: number; supplierId?: number
   autoOrder: boolean; active: boolean
 }
 
 export type Warehouse = {
+  _updatedAt?: number;
   id: number; name: string; location: string; manager: string
   zones: { id: number; name: string; capacity: number; used: number }[]
 }
 
 export type Shipment = {
+  _updatedAt?: number;
   id: number; reference: string; status: "pending" | "picking" | "packed" | "shipped" | "delivered"
   items: { productId: number; name: string; quantity: number }[]
   origin: string; destination: string; carrier: string; tracking: string
@@ -162,18 +176,21 @@ export type Shipment = {
 }
 
 export type SerialBatch = {
+  _updatedAt?: number;
   id: number; productId: number; productName: string; type: "serial" | "batch"
   value: string; stock: number; expiryDate: string; manufacturingDate: string
   location: string; status: "active" | "reserved" | "expired" | "shipped"
 }
 
 export type BOM = {
+  _updatedAt?: number;
   id: number; productId: number; productName: string
   components: { productId: number; name: string; quantity: number; unit: string; cost: number }[]
   totalCost: number; outputQuantity: number; notes: string
 }
 
 export type PharmaStock = {
+  _updatedAt?: number;
   id: number
   medicamentId: number
   nomMarque: string
@@ -192,6 +209,7 @@ export type PharmaStock = {
 }
 
 export type PharmaVente = {
+  _updatedAt?: number;
   id: number
   date: string
   items: { stockId: number; nom: string; quantite: number; prixUnitaire: number }[]
@@ -201,16 +219,19 @@ export type PharmaVente = {
 }
 
 export type Coupon = {
+  _updatedAt?: number;
   id: number; code: string; discount: number; type: "percentage" | "fixed"
   minAmount: number; usageLimit: number; usedCount: number; active: boolean
 }
 
 export type Notification = {
+  _updatedAt?: number;
   id: number; message: string; type: "info" | "success" | "warning" | "error"
   read: boolean; date: string; link?: string
 }
 
 export type StoreSettings = {
+  _updatedAt?: number;
   storeName: string; email: string; phone: string; address: string
   currency: string; language: string; logo: string
   facebook: string; instagram: string; tiktok: string; twitter: string
@@ -220,6 +241,8 @@ export type StoreSettings = {
 }
 
 type UserData = {
+  lastSync?: number;
+  deletedItems: { type: string, id: number, deletedAt: number }[];
   products: Product[]; customers: Customer[]; suppliers: Supplier[]
   employees: Employee[]; sales: Sale[]; inventory: InventoryMovement[]
   categories: Category[]; expenses: Expense[]; coupons: Coupon[]
@@ -288,6 +311,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
 }
 
 const EMPTY_DATA: UserData = {
+  lastSync: 0,
+  deletedItems: [],
   products: [], customers: [], suppliers: [], employees: [], sales: [],
   inventory: [], categories: [
     { id: 1, name: "Électronique", description: "Appareils électroniques", color: "#6366f1" },
@@ -477,6 +502,94 @@ function withSync(userId: string, mutate: (data: UserData) => void) {
   saveUserDataToStorage(userId, data)
 }
 
+
+function mergeUserData(local: UserData, remote: UserData): UserData {
+  if (!local) return remote;
+  if (!remote) return local;
+
+  const merged = JSON.parse(JSON.stringify(local)) as UserData;
+  merged.lastSync = Date.now();
+
+  // Merge deletedItems
+  const allDeleted = [...(local.deletedItems || []), ...(remote.deletedItems || [])];
+  const deletedMap = new Map<string, number>(); // key: type_id, value: deletedAt
+  for (const d of allDeleted) {
+    const key = d.type + '_' + d.id;
+    if (!deletedMap.has(key) || deletedMap.get(key)! < d.deletedAt) {
+      deletedMap.set(key, d.deletedAt);
+    }
+  }
+  merged.deletedItems = Array.from(deletedMap.entries()).map(([key, deletedAt]) => {
+    const [type, idStr] = key.split('_');
+    return { type, id: Number(idStr), deletedAt };
+  });
+
+  const isDeleted = (type: string, id: number, updatedAt: number) => {
+    const key = type + '_' + id;
+    if (deletedMap.has(key)) {
+      return deletedMap.get(key)! > updatedAt;
+    }
+    return false;
+  };
+
+  const mergeArray = <T extends { id: number, _updatedAt?: number }>(type: string, localArr: T[] = [], remoteArr: T[] = []): T[] => {
+    const map = new Map();
+    for (const item of remoteArr) {
+      if (!isDeleted(type, item.id, item._updatedAt || 0)) {
+        map.set(item.id, item);
+      }
+    }
+    for (const item of localArr) {
+      const existing = map.get(item.id);
+      if (!existing || (item._updatedAt || 0) > (existing._updatedAt || 0)) {
+        if (!isDeleted(type, item.id, item._updatedAt || 0)) {
+          map.set(item.id, item);
+        }
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  merged.products = mergeArray('products', local.products, remote.products);
+  merged.customers = mergeArray('customers', local.customers, remote.customers);
+  merged.suppliers = mergeArray('suppliers', local.suppliers, remote.suppliers);
+  merged.employees = mergeArray('employees', local.employees, remote.employees);
+  merged.sales = mergeArray('sales', local.sales, remote.sales);
+  merged.inventory = mergeArray('inventory', local.inventory, remote.inventory);
+  merged.categories = mergeArray('categories', local.categories, remote.categories);
+  merged.expenses = mergeArray('expenses', local.expenses, remote.expenses);
+  merged.coupons = mergeArray('coupons', local.coupons, remote.coupons);
+  merged.notifications = mergeArray('notifications', local.notifications, remote.notifications);
+  merged.menuItems = mergeArray('menuItems', local.menuItems, remote.menuItems);
+  merged.tables = mergeArray('tables', local.tables, remote.tables);
+  merged.ecomChannels = mergeArray('ecomChannels', local.ecomChannels, remote.ecomChannels);
+  merged.reorderRules = mergeArray('reorderRules', local.reorderRules, remote.reorderRules);
+  merged.warehouses = mergeArray('warehouses', local.warehouses, remote.warehouses);
+  merged.shipments = mergeArray('shipments', local.shipments, remote.shipments);
+  merged.serialBatches = mergeArray('serialBatches', local.serialBatches, remote.serialBatches);
+  merged.boms = mergeArray('boms', local.boms, remote.boms);
+  merged.pharmaStock = mergeArray('pharmaStock', local.pharmaStock, remote.pharmaStock);
+  merged.pharmaVentes = mergeArray('pharmaVentes', local.pharmaVentes, remote.pharmaVentes);
+
+  if ((remote.settings?._updatedAt || 0) > (local.settings?._updatedAt || 0)) {
+    merged.settings = remote.settings;
+  }
+
+  return merged;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', async () => {
+    const { user } = useAuth.getState();
+    if (user && isSupabaseConfigured) {
+      // Small timeout to ensure connection is actually stable
+      setTimeout(() => {
+        useData.getState().loadUserData(user.id);
+      }, 1000);
+    }
+  });
+}
+
 export const useData = create<DataState>((set, get) => ({
   products: [], customers: [], suppliers: [], employees: [], sales: [],
   inventory: [], categories: [], expenses: [], coupons: [], notifications: [],
@@ -488,23 +601,33 @@ export const useData = create<DataState>((set, get) => ({
   pharmaStock: [], pharmaVentes: [],
 
   loadUserData: async (userId: string) => {
-    let data: UserData | null = null
+    const localData = loadUserDataFromStorage(userId);
+    let remoteData = null;
+    
     if (isSupabaseConfigured && supabase) {
-      data = await fetchUserData(userId)
+      remoteData = await fetchUserData(userId);
     }
-    if (!data) {
-      data = loadUserDataFromStorage(userId)
-    }
-    if (!data) {
-      data = JSON.parse(JSON.stringify(EMPTY_DATA))
-      saveUserDataToStorage(userId, data)
+
+    let merged: UserData;
+    if (localData && remoteData) {
+      merged = mergeUserData(localData, remoteData);
+    } else if (localData) {
+      merged = localData;
+    } else if (remoteData) {
+      merged = remoteData;
     } else {
-      data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...data }
+      merged = JSON.parse(JSON.stringify(EMPTY_DATA));
     }
-    set({ ...data })
+
+    // Initialize missing arrays (migration)
+    merged = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...merged };
+    
+    saveUserDataToStorage(userId, merged);
+    set({ ...merged });
   },
 
   addProduct: (p: Product) => {
+    p._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -514,6 +637,7 @@ export const useData = create<DataState>((set, get) => ({
     set((s) => ({ products: [...s.products, p] }))
   },
   updateProduct: (p: Product) => {
+    p._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -525,18 +649,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'products', id, deletedAt: Date.now() });
       data.products = data.products.filter((x) => x.id !== id)
     })
     set((s) => ({ products: s.products.filter((x) => x.id !== id) }))
   },
 
   addCustomer: (c: Customer) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.customers.push(c) })
     set((s) => ({ customers: [...s.customers, c] }))
   },
   updateCustomer: (c: Customer) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -548,18 +676,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'customers', id, deletedAt: Date.now() });
       data.customers = data.customers.filter((x) => x.id !== id)
     })
     set((s) => ({ customers: s.customers.filter((x) => x.id !== id) }))
   },
 
   addSupplier: (s: Supplier) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.suppliers.push(s) })
     set((s_) => ({ suppliers: [...s_.suppliers, s] }))
   },
   updateSupplier: (s: Supplier) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -571,18 +703,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'suppliers', id, deletedAt: Date.now() });
       data.suppliers = data.suppliers.filter((x) => x.id !== id)
     })
     set((s) => ({ suppliers: s.suppliers.filter((x) => x.id !== id) }))
   },
 
   addEmployee: (e: Employee) => {
+    e._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.employees.push(e) })
     set((s_) => ({ employees: [...s_.employees, e] }))
   },
   updateEmployee: (e: Employee) => {
+    e._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -594,12 +730,15 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'employees', id, deletedAt: Date.now() });
       data.employees = data.employees.filter((x) => x.id !== id)
     })
     set((s) => ({ employees: s.employees.filter((x) => x.id !== id) }))
   },
 
   addSale: (s: Sale) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -614,6 +753,7 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   addExpense: (e: Expense) => {
+    e._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.expenses.push(e) })
@@ -623,18 +763,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'expenses', id, deletedAt: Date.now() });
       data.expenses = data.expenses.filter((x) => x.id !== id)
     })
     set((s) => ({ expenses: s.expenses.filter((x) => x.id !== id) }))
   },
 
   addCoupon: (c: Coupon) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.coupons.push(c) })
     set((s_) => ({ coupons: [...s_.coupons, c] }))
   },
   updateCoupon: (c: Coupon) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -646,18 +790,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'coupons', id, deletedAt: Date.now() });
       data.coupons = data.coupons.filter((x) => x.id !== id)
     })
     set((s) => ({ coupons: s.coupons.filter((x) => x.id !== id) }))
   },
 
   addCategory: (c: Category) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.categories.push(c) })
     set((s_) => ({ categories: [...s_.categories, c] }))
   },
   updateCategory: (c: Category) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -669,12 +817,15 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'categories', id, deletedAt: Date.now() });
       data.categories = data.categories.filter((x) => x.id !== id)
     })
     set((s) => ({ categories: s.categories.filter((x) => x.id !== id) }))
   },
 
   addNotification: (n: Notification) => {
+    n._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.notifications.unshift(n) })
@@ -702,6 +853,7 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   addInventoryMovement: (m: InventoryMovement) => {
+    m._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.inventory.push(m) })
@@ -724,6 +876,7 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   updateSettings: (s: StoreSettings) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.settings = s })
@@ -742,19 +895,18 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   getNextProductId: () => {
-    const { user } = useAuth.getState()
-    if (!user) return Date.now()
-    const data = loadUserDataFromStorage(user.id)
-    return data?.nextProductId || Date.now()
+    return Date.now() + Math.floor(Math.random() * 10000);
   },
 
   addMenuItem: (m: MenuItem) => {
+    m._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.menuItems.push(m) })
     set((s) => ({ menuItems: [...s.menuItems, m] }))
   },
   updateMenuItem: (m: MenuItem) => {
+    m._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -766,18 +918,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'menuItems', id, deletedAt: Date.now() });
       data.menuItems = data.menuItems.filter((x) => x.id !== id)
     })
     set((s) => ({ menuItems: s.menuItems.filter((x) => x.id !== id) }))
   },
 
   addTable: (t: Table) => {
+    t._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.tables.push(t) })
     set((s) => ({ tables: [...s.tables, t] }))
   },
   updateTable: (t: Table) => {
+    t._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -789,18 +945,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'tables', id, deletedAt: Date.now() });
       data.tables = data.tables.filter((x) => x.id !== id)
     })
     set((s) => ({ tables: s.tables.filter((x) => x.id !== id) }))
   },
 
   addEcomChannel: (c: EcomChannel) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.ecomChannels.push(c) })
     set((s) => ({ ecomChannels: [...s.ecomChannels, c] }))
   },
   updateEcomChannel: (c: EcomChannel) => {
+    c._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -812,18 +972,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'ecomChannels', id, deletedAt: Date.now() });
       data.ecomChannels = data.ecomChannels.filter((x) => x.id !== id)
     })
     set((s) => ({ ecomChannels: s.ecomChannels.filter((x) => x.id !== id) }))
   },
 
   addReorderRule: (r: ReorderRule) => {
+    r._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.reorderRules.push(r) })
     set((s) => ({ reorderRules: [...s.reorderRules, r] }))
   },
   updateReorderRule: (r: ReorderRule) => {
+    r._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -835,18 +999,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'reorderRules', id, deletedAt: Date.now() });
       data.reorderRules = data.reorderRules.filter((x) => x.id !== id)
     })
     set((s) => ({ reorderRules: s.reorderRules.filter((x) => x.id !== id) }))
   },
 
   addWarehouse: (w: Warehouse) => {
+    w._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.warehouses.push(w) })
     set((s) => ({ warehouses: [...s.warehouses, w] }))
   },
   updateWarehouse: (w: Warehouse) => {
+    w._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -858,18 +1026,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'warehouses', id, deletedAt: Date.now() });
       data.warehouses = data.warehouses.filter((x) => x.id !== id)
     })
     set((s) => ({ warehouses: s.warehouses.filter((x) => x.id !== id) }))
   },
 
   addShipment: (s: Shipment) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.shipments.push(s) })
     set((s_) => ({ shipments: [...s_.shipments, s] }))
   },
   updateShipment: (s: Shipment) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -881,18 +1053,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'shipments', id, deletedAt: Date.now() });
       data.shipments = data.shipments.filter((x) => x.id !== id)
     })
     set((s) => ({ shipments: s.shipments.filter((x) => x.id !== id) }))
   },
 
   addSerialBatch: (s: SerialBatch) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.serialBatches.push(s) })
     set((s_) => ({ serialBatches: [...s_.serialBatches, s] }))
   },
   updateSerialBatch: (s: SerialBatch) => {
+    s._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -904,18 +1080,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'serialBatches', id, deletedAt: Date.now() });
       data.serialBatches = data.serialBatches.filter((x) => x.id !== id)
     })
     set((s) => ({ serialBatches: s.serialBatches.filter((x) => x.id !== id) }))
   },
 
   addBOM: (b: BOM) => {
+    b._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.boms.push(b) })
     set((s_) => ({ boms: [...s_.boms, b] }))
   },
   updateBOM: (b: BOM) => {
+    b._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -927,18 +1107,22 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'boms', id, deletedAt: Date.now() });
       data.boms = data.boms.filter((x) => x.id !== id)
     })
     set((s) => ({ boms: s.boms.filter((x) => x.id !== id) }))
   },
 
   addPharmaStock: (p: PharmaStock) => {
+    p._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.pharmaStock.push(p) })
     set((s) => ({ pharmaStock: [...s.pharmaStock, p] }))
   },
   updatePharmaStock: (p: PharmaStock) => {
+    p._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
@@ -950,6 +1134,8 @@ export const useData = create<DataState>((set, get) => ({
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || [];
+      data.deletedItems.push({ type: 'pharmaStock', id, deletedAt: Date.now() });
       data.pharmaStock = data.pharmaStock.filter((x) => x.id !== id)
     })
     set((s) => ({ pharmaStock: s.pharmaStock.filter((x) => x.id !== id) }))
@@ -970,6 +1156,7 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   addPharmaVente: (v: PharmaVente) => {
+    v._updatedAt = Date.now();
     const { user } = useAuth.getState()
     if (!user) return
     withSync(user.id, (data) => { data.pharmaVentes.push(v) })
