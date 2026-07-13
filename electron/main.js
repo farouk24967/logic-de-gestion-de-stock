@@ -164,11 +164,10 @@ function createWindow() {
   Menu.setApplicationMenu(menu)
 
   const outPath = path.join(__dirname, "..", "out")
-  if (fs.existsSync(path.join(outPath, "index.html"))) {
+  if (app.isPackaged && fs.existsSync(path.join(outPath, "index.html"))) {
     server = serveStatic(outPath)
     server.listen(DATA_PORT, "127.0.0.1", () => {
       mainWindow.loadURL(`http://127.0.0.1:${DATA_PORT}`)
-      mainWindow.openDevTools()
       mainWindow.once("ready-to-show", () => mainWindow.show())
     })
   } else {

@@ -1,7 +1,8 @@
 "use client"
 
 import { create } from "zustand"
-import { supabase, isSupabaseConfigured, fetchUserData, saveUserDataToSupabase } from "./supabase"
+import { supabase, isSupabaseConfigured, fetchUserData, saveUserDataToSupabase, startTokenRefresh } from "./supabase"
+import { localdbGet, localdbSave, localdbDelete, enqueueSyncRequest, drainSyncQueue } from "./localdb"
 
 declare global {
   interface Window {
@@ -42,18 +43,10 @@ function removeFromBoth(key: string) {
   }
 }
 
-function autoBackup() {
+function autoBackup(userId: string, data: UserData) {
   try {
-    const currentUser = localStorage.getItem("app_current_user")
-    if (!currentUser) return
-    const user = JSON.parse(currentUser)
-    if (!user?.id) return
-    const key = `app_data_${user.id}`
-    const data = localStorage.getItem(key)
-    if (data) {
-      localStorage.setItem(`backup_${key}`, data)
-      localStorage.setItem("backup_timestamp", Date.now().toString())
-    }
+    localStorage.setItem(`backup_app_data_${userId}`, JSON.stringify(data))
+    localStorage.setItem("backup_timestamp", Date.now().toString())
   } catch {}
 }
 
@@ -329,19 +322,37 @@ const EMPTY_DATA: UserData = {
   pharmaStock: [], pharmaVentes: [],
 }
 
-function loadUserDataFromStorage(userId: string): UserData | null {
+// ─── Helpers de stockage ───────────────────────────────────────────────────────
+
+/** Lire depuis IndexedDB (avec fallback localStorage) */
+async function loadUserDataFromStorage(userId: string): Promise<UserData | null> {
   try {
-    const raw = localStorage.getItem(`app_data_${userId}`)
-    if (raw) return JSON.parse(raw)
-  } catch {}
-  return null
+    return await localdbGet(userId)
+  } catch {
+    try {
+      const raw = localStorage.getItem(`app_data_${userId}`)
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  }
 }
 
-function saveUserDataToStorage(userId: string, data: UserData) {
-  saveToBoth(`app_data_${userId}`, data)
-  autoBackup()
-  if (isSupabaseConfigured && supabase) {
-    saveUserDataToSupabase(userId, data)
+/**
+ * Sauvegarder dans IndexedDB + localStorage + Supabase (si en ligne).
+ * Si hors-ligne, enregistre dans la sync queue pour pousser plus tard.
+ */
+async function saveUserDataToStorage(userId: string, data: UserData) {
+  // 1. Sauvegarder localement (IndexedDB + localStorage)
+  await localdbSave(userId, data)
+  autoBackup(userId, data)
+
+  // 2. Si en ligne → Supabase immédiatement
+  if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
+    saveUserDataToSupabase(userId, data).catch(() => {})
+  } else if (isSupabaseConfigured) {
+    // Hors-ligne → enregistrer dans la queue
+    enqueueSyncRequest(userId).catch(() => {})
   }
 }
 
@@ -351,6 +362,7 @@ function loadCurrentUser(): User | null {
     return raw ? JSON.parse(raw) : null
   } catch { return null }
 }
+
 function saveCurrentUser(user: User | null) {
   if (user) saveToBoth("app_current_user", user)
   else removeFromBoth("app_current_user")
@@ -361,8 +373,7 @@ export async function initStorage() {
     try {
       const keys = await window.electronStorage!.keys()
       await Promise.all(keys.map(key => syncFromFileToLocal(key)))
-    } catch (e) {
-      // Fallback if keys() fails
+    } catch {
       await Promise.all([
         syncFromFileToLocal("app_users"),
         syncFromFileToLocal("app_passwords"),
@@ -373,135 +384,22 @@ export async function initStorage() {
   checkForDataLoss()
 }
 
+// ─── Sync timer avec debounce ──────────────────────────────────────────────────
+
 let syncTimer: ReturnType<typeof setTimeout> | null = null
 function debouncedSyncToSupabase(userId: string, data: UserData) {
   if (!isSupabaseConfigured || !supabase) return
   if (syncTimer) clearTimeout(syncTimer)
   syncTimer = setTimeout(() => {
-    saveUserDataToSupabase(userId, data)
-  }, 500)
-}
-
-export const useAuth = create<AuthState>((set, get) => ({
-  user: loadCurrentUser(),
-  loading: true,
-  login: async (username: string, password: string) => {
-    if (isSupabaseConfigured && supabase) {
-      const email = `${username}@inventra.app`
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) return error.message || "Identifiants incorrects"
-      const { data: sessionData } = await supabase.auth.getSession()
-      const authUser = sessionData.session?.user
-      if (!authUser) return false
-      const user: User = { id: authUser.id, username }
-      set({ user })
-      saveCurrentUser(user)
-      return true
-    }
-    const users = loadUsers()
-    const passwords = loadPasswords()
-    const user = users.find((u) => u.username === username)
-    if (!user || passwords[username] !== password) return "Nom d'utilisateur ou mot de passe incorrect"
-    const mapped: User = { id: String(user.id), username: user.username }
-    if (isSupabaseConfigured && supabase) {
-      const email = `${username}@inventra.app`
-      const { error: signUpError } = await supabase.auth.signUp({ email, password })
-      if (!signUpError) {
-        const { data: sessionData } = await supabase.auth.getSession()
-        const authUser = sessionData.session?.user
-        if (authUser) {
-          mapped.id = authUser.id
-          const localData = loadUserDataFromStorage(user.id) || JSON.parse(JSON.stringify(EMPTY_DATA))
-          await saveUserDataToSupabase(authUser.id, localData)
-        }
-      }
-    }
-    set({ user: mapped })
-    saveCurrentUser(mapped)
-    return true
-  },
-  register: async (username: string, password: string) => {
-    if (isSupabaseConfigured && supabase) {
-      const email = `${username}@inventra.app`
-      const { error } = await supabase.auth.signUp({ email, password })
-      if (error) { console.error("Supabase signUp error:", error); return error.message || "Erreur inconnue" }
-      const { data: sessionData } = await supabase.auth.getSession()
-      const authUser = sessionData.session?.user
-      if (!authUser) return false
-      const user: User = { id: authUser.id, username }
-      saveUserDataToSupabase(authUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
-      set({ user })
-      saveCurrentUser(user)
-      return true
-    }
-    const users = loadUsers()
-    if (users.find((u) => u.username === username)) return false
-    const newUser: User = { id: String(Date.now()), username }
-    const newUsers = [...users, newUser]
-    const passwords = loadPasswords()
-    passwords[username] = password
-    savePasswords(passwords)
-    saveUsers(newUsers)
-    saveUserDataToStorage(newUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
-    set({ users: newUsers, user: newUser })
-    saveCurrentUser(newUser)
-    return true
-  },
-  logout: () => {
-    if (isSupabaseConfigured && supabase) {
-      supabase.auth.signOut()
-    }
-    set({ user: null })
-    saveCurrentUser(null)
-  },
-  deleteAccount: async () => {
-    if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.rpc("delete_my_account")
-      if (error) return false
-    }
-    removeFromBoth("app_current_user")
-    set({ user: null, loading: false })
-    return true
-  },
-  restoreSession: async () => {
-    if (isSupabaseConfigured && supabase) {
-      const { data: sessionData } = await supabase.auth.getSession()
-      if (sessionData.session?.user) {
-        const authUser = sessionData.session.user
-        const username = authUser.email?.replace("@inventra.app", "") || "user"
-        set({ user: { id: authUser.id, username }, loading: false })
-        saveCurrentUser({ id: authUser.id, username })
-        return
-      }
-    }
-    const stored = loadCurrentUser()
-    if (stored) {
-      set({ user: stored, loading: false })
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      saveUserDataToSupabase(userId, data).catch(() => {})
     } else {
-      set({ loading: false })
+      enqueueSyncRequest(userId).catch(() => {})
     }
-  },
-}))
-
-function loadUsers(): User[] {
-  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
-}
-function saveUsers(users: User[]) { saveToBoth("app_users", users) }
-
-function loadPasswords(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
-}
-function savePasswords(passwords: Record<string, string>) {
-  saveToBoth("app_passwords", passwords)
+  }, 1000)
 }
 
-function withSync(userId: string, mutate: (data: UserData) => void) {
-  const rawData = loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
-  const data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...rawData }
-  mutate(data)
-  saveUserDataToStorage(userId, data)
-}
-
+// ─── Merge bidirectionnel local ↔ Supabase ────────────────────────────────────
 
 function mergeUserData(local: UserData, remote: UserData): UserData {
   if (!local) return remote;
@@ -510,9 +408,8 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
   const merged = JSON.parse(JSON.stringify(local)) as UserData;
   merged.lastSync = Date.now();
 
-  // Merge deletedItems
   const allDeleted = [...(local.deletedItems || []), ...(remote.deletedItems || [])];
-  const deletedMap = new Map<string, number>(); // key: type_id, value: deletedAt
+  const deletedMap = new Map<string, number>();
   for (const d of allDeleted) {
     const key = d.type + '_' + d.id;
     if (!deletedMap.has(key) || deletedMap.get(key)! < d.deletedAt) {
@@ -578,21 +475,166 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
   return merged;
 }
 
+// ─── Listener online/offline ───────────────────────────────────────────────────
+
 if (typeof window !== 'undefined') {
   const syncNow = async () => {
     const { user } = useAuth.getState();
-    if (user && isSupabaseConfigured && navigator.onLine) {
-      useData.getState().loadUserData(user.id);
+    if (!user) return;
+    
+    // Vider la queue hors-ligne et pousser vers Supabase
+    if (isSupabaseConfigured && navigator.onLine) {
+      const pendingUsers = await drainSyncQueue();
+      if (pendingUsers.includes(user.id) || pendingUsers.length === 0) {
+        // Recharger depuis Supabase et merger
+        useData.getState().loadUserData(user.id);
+      } else {
+        useData.getState().loadUserData(user.id);
+      }
     }
   };
 
+  // Quand on revient en ligne → sync immédiate
   window.addEventListener('online', () => {
-    setTimeout(syncNow, 1000);
+    setTimeout(syncNow, 1500);
   });
 
-  // Sync periodically every 15 seconds to ensure web changes are reflected on desktop seamlessly
-  setInterval(syncNow, 15000);
+  // Sync périodique toutes les 15 secondes (seulement si en ligne)
+  setInterval(() => {
+    if (navigator.onLine) syncNow();
+  }, 15000);
 }
+
+// ─── Auth Store ────────────────────────────────────────────────────────────────
+
+export const useAuth = create<AuthState>((set, get) => ({
+  user: null,
+  loading: true,
+  login: async (username: string, password: string) => {
+    if (isSupabaseConfigured && supabase) {
+      const email = `${username}@inventra.app`
+      try {
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) return error.message || "Identifiants incorrects"
+        const { data: sessionData } = await supabase.auth.getSession()
+        const authUser = sessionData.session?.user
+        if (!authUser) return false
+        const user: User = { id: authUser.id, username }
+        set({ user })
+        saveCurrentUser(user)
+        startTokenRefresh()
+        return true
+      } catch {
+        // Si hors-ligne, tenter login local
+      }
+    }
+    const users = loadUsers()
+    const passwords = loadPasswords()
+    const user = users.find((u) => u.username === username)
+    if (!user || passwords[username] !== password) return "Nom d'utilisateur ou mot de passe incorrect"
+    const mapped: User = { id: String(user.id), username: user.username }
+    set({ user: mapped })
+    saveCurrentUser(mapped)
+    return true
+  },
+  register: async (username: string, password: string) => {
+    if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
+      const email = `${username}@inventra.app`
+      try {
+        const { error } = await supabase.auth.signUp({ email, password })
+        if (error) { console.error("Supabase signUp error:", error); return error.message || "Erreur inconnue" }
+        const { data: sessionData } = await supabase.auth.getSession()
+        const authUser = sessionData.session?.user
+        if (!authUser) return false
+        const user: User = { id: authUser.id, username }
+        await saveUserDataToSupabase(authUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
+        set({ user })
+        saveCurrentUser(user)
+        startTokenRefresh()
+        return true
+      } catch {
+        return "Erreur de connexion, vérifiez votre réseau"
+      }
+    }
+    const users = loadUsers()
+    if (users.find((u) => u.username === username)) return false
+    const newUser: User = { id: String(Date.now()), username }
+    const newUsers = [...users, newUser]
+    const passwords = loadPasswords()
+    passwords[username] = password
+    savePasswords(passwords)
+    saveUsers(newUsers)
+    await saveUserDataToStorage(newUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
+    set({ user: newUser })
+    saveCurrentUser(newUser)
+    return true
+  },
+  logout: () => {
+    if (isSupabaseConfigured && supabase) {
+      supabase.auth.signOut().catch(() => {})
+    }
+    set({ user: null })
+    saveCurrentUser(null)
+  },
+  deleteAccount: async () => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase.rpc("delete_my_account")
+        if (error) return false
+      } catch {
+        return false
+      }
+    }
+    const { user } = get()
+    if (user) await localdbDelete(user.id)
+    removeFromBoth("app_current_user")
+    set({ user: null, loading: false })
+    return true
+  },
+  restoreSession: async () => {
+    if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession()
+        if (sessionData.session?.user) {
+          const authUser = sessionData.session.user
+          const username = authUser.email?.replace("@inventra.app", "") || "user"
+          set({ user: { id: authUser.id, username }, loading: false })
+          saveCurrentUser({ id: authUser.id, username })
+          startTokenRefresh()
+          return
+        }
+      } catch {}
+    }
+    const stored = loadCurrentUser()
+    if (stored) {
+      set({ user: stored, loading: false })
+    } else {
+      set({ loading: false })
+    }
+  },
+}))
+
+function loadUsers(): User[] {
+  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
+}
+function saveUsers(users: User[]) { saveToBoth("app_users", users) }
+
+function loadPasswords(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
+}
+function savePasswords(passwords: Record<string, string>) {
+  saveToBoth("app_passwords", passwords)
+}
+
+/** Mutation sync : lit IndexedDB, applique la mutation, sauvegarde partout */
+async function withSync(userId: string, mutate: (data: UserData) => void) {
+  const rawData = await loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
+  const data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...rawData }
+  mutate(data)
+  await saveUserDataToStorage(userId, data)
+}
+
+// ─── Data Store ────────────────────────────────────────────────────────────────
 
 export const useData = create<DataState>((set, get) => ({
   products: [], customers: [], suppliers: [], employees: [], sales: [],
@@ -605,29 +647,41 @@ export const useData = create<DataState>((set, get) => ({
   pharmaStock: [], pharmaVentes: [],
 
   loadUserData: async (userId: string) => {
-    const localData = loadUserDataFromStorage(userId);
-    let remoteData = null;
+    // 1. Charger depuis IndexedDB (local, instantané)
+    const localData = await loadUserDataFromStorage(userId);
     
-    if (isSupabaseConfigured && supabase) {
-      remoteData = await fetchUserData(userId);
+    // Afficher les données locales immédiatement
+    if (localData) {
+      const initialized = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...localData };
+      set({ ...initialized });
     }
 
-    let merged: UserData;
-    if (localData && remoteData) {
-      merged = mergeUserData(localData, remoteData);
-    } else if (localData) {
-      merged = localData;
-    } else if (remoteData) {
-      merged = remoteData;
-    } else {
-      merged = JSON.parse(JSON.stringify(EMPTY_DATA));
+    // 2. Si en ligne, récupérer depuis Supabase et merger
+    if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
+      const remoteData = await fetchUserData(userId);
+      if (remoteData) {
+        const merged = localData
+          ? mergeUserData(localData, remoteData)
+          : { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...remoteData };
+
+        const initialized = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...merged };
+        await localdbSave(userId, initialized);
+        set({ ...initialized });
+        
+        // Pousser le merge vers Supabase si les données locales étaient plus récentes
+        if (localData && (localData.lastSync || 0) > (remoteData.lastSync || 0)) {
+          saveUserDataToSupabase(userId, initialized).catch(() => {});
+        }
+        return;
+      }
     }
 
-    // Initialize missing arrays (migration)
-    merged = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...merged };
-    
-    saveUserDataToStorage(userId, merged);
-    set({ ...merged });
+    // 3. Si pas de données locales → données vides
+    if (!localData) {
+      const empty = JSON.parse(JSON.stringify(EMPTY_DATA));
+      await localdbSave(userId, empty);
+      set({ ...empty });
+    }
   },
 
   addProduct: (p: Product) => {

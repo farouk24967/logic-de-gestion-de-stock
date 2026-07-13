@@ -1,5 +1,7 @@
 "use client"
 
+export const dynamic = "force-dynamic"
+
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
@@ -10,7 +12,6 @@ import {
   Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu
 } from "lucide-react"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Button } from "@/components/ui/button"
 import { useAuth, useData, initStorage } from "@/lib/store"
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -143,11 +144,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <header className="h-16 flex items-center justify-between px-4 sm:px-6 border-b bg-background/50 backdrop-blur-sm">
           <div className="flex items-center gap-2 sm:gap-4">
             <Sheet>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="md:hidden">
-                  <Menu className="h-5 w-5" />
-                  <span className="sr-only">Toggle Menu</span>
-                </Button>
+              <SheetTrigger
+                render={
+                  <button
+                    type="button"
+                    className="md:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted transition-colors"
+                  />
+                }
+              >
+                <Menu className="h-5 w-5" />
+                <span className="sr-only">Toggle Menu</span>
               </SheetTrigger>
               <SheetContent side="left" className="p-0 w-72 flex flex-col">
                 <div className="p-6 flex items-center gap-3 border-b">

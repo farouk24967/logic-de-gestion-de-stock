@@ -8,23 +8,93 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
 export const isSupabaseConfigured = !!(supabaseUrl && supabaseAnonKey)
 
 export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey)
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        // Désactive le refresh automatique du token pour éviter ERR_INTERNET_DISCONNECTED
+        autoRefreshToken: false,
+        // Persist session dans localStorage
+        persistSession: true,
+        detectSessionInUrl: false,
+      },
+      global: {
+        // Timeout court pour ne pas bloquer l'app
+        fetch: (url, options) => {
+          const controller = new AbortController()
+          const id = setTimeout(() => controller.abort(), 8000)
+          return fetch(url, { ...options, signal: controller.signal }).finally(
+            () => clearTimeout(id)
+          )
+        },
+      },
+    })
   : null
 
-export async function fetchUserData(userId: string): Promise<any | null> {
-  if (!supabase) return null
-  const { data } = await supabase
-    .from("user_data")
-    .select("data")
-    .eq("user_id", userId)
-    .single()
-  return data?.data ?? null
+/** Vérifie si Supabase est utilisable (configuré + en ligne) */
+function isOnline(): boolean {
+  if (typeof navigator === "undefined") return false
+  return navigator.onLine
 }
 
-export async function saveUserDataToSupabase(userId: string, data: any) {
+/**
+ * Récupère les données d'un utilisateur depuis Supabase.
+ * Retourne null si hors-ligne ou erreur réseau.
+ */
+export async function fetchUserData(userId: string): Promise<any | null> {
+  if (!supabase || !isOnline()) return null
+  try {
+    const { data, error } = await supabase
+      .from("user_data")
+      .select("data")
+      .eq("user_id", userId)
+      .single()
+    if (error) return null
+    return data?.data ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Sauvegarde les données d'un utilisateur dans Supabase.
+ * Ne fait rien si hors-ligne (les données restent dans IndexedDB).
+ */
+export async function saveUserDataToSupabase(
+  userId: string,
+  data: any
+): Promise<boolean> {
+  if (!supabase || !isOnline()) return false
+  try {
+    const { error } = await supabase.from("user_data").upsert(
+      { user_id: userId, data, updated_at: new Date().toISOString() },
+      { onConflict: "user_id" }
+    )
+    return !error
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Démarre le refresh automatique du token seulement quand on est en ligne.
+ * À appeler une fois après la restauration de session.
+ */
+export function startTokenRefresh() {
   if (!supabase) return
-  await supabase.from("user_data").upsert(
-    { user_id: userId, data, updated_at: new Date().toISOString() },
-    { onConflict: "user_id" }
-  )
+  if (typeof window === "undefined") return
+
+  const tryRefresh = async () => {
+    if (!isOnline()) return
+    try {
+      await supabase!.auth.getSession()
+    } catch {}
+  }
+
+  // Refresh initial
+  tryRefresh()
+
+  // Refresh toutes les 10 minutes si en ligne
+  setInterval(tryRefresh, 10 * 60 * 1000)
+
+  // Refresh quand la connexion revient
+  window.addEventListener("online", tryRefresh)
 }
