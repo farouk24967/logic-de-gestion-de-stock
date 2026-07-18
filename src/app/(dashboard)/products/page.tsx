@@ -6,7 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useData, Product, Category } from "@/lib/store"
-import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera } from "lucide-react"
+import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera, QrCode } from "lucide-react"
+import { QRCode } from "@/components/qr-code"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -346,6 +347,15 @@ export default function ProductsPage() {
                       <Input value={editing.barcode} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} placeholder="Code-barres" />
                       <Button variant="outline" size="sm" onClick={() => setEditing({ ...editing, barcode: generateBarcode() })}>Générer</Button>
                     </div>
+                    {editing.barcode && (
+                      <div className="flex items-center gap-3 mt-2 p-2 rounded-lg bg-muted/30">
+                        <QRCode data={editing.barcode} size={64} />
+                        <div>
+                          <p className="text-xs text-muted-foreground">QR Code du produit</p>
+                          <p className="text-xs font-mono text-muted-foreground">{editing.barcode}</p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Catégorie</label>

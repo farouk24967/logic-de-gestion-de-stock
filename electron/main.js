@@ -1,7 +1,9 @@
-const { app, BrowserWindow, Menu, ipcMain } = require("electron")
+const { app, BrowserWindow, Menu, ipcMain, net } = require("electron")
 const path = require("path")
 const fs = require("fs")
 const http = require("http")
+const db = require("./database")
+const sync = require("./sync")
 
 let mainWindow
 let server
@@ -62,7 +64,7 @@ function serveStatic(dir) {
 
       fs.readFile(filePath, (err, data) => {
         if (err) {
-          console.error(`[serveStatic] 500: ${req.url} → ${filePath}: ${err.message}`)
+          console.error(`[serveStatic] 500: ${req.url} -> ${filePath}: ${err.message}`)
           res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" })
           res.end(`Internal Server Error: ${filePath}`)
           return
@@ -123,6 +125,59 @@ ipcMain.handle("storage:keys", () => {
   }
 })
 
+ipcMain.handle("db:produit:ajouter", (_event, produit) => {
+  return db.ajouterProduit(produit)
+})
+
+ipcMain.handle("db:produit:modifier", (_event, id, data) => {
+  db.modifierProduit(id, data)
+  return true
+})
+
+ipcMain.handle("db:produit:supprimer", (_event, id) => {
+  db.supprimerProduit(id)
+  return true
+})
+
+ipcMain.handle("db:produit:tous", () => {
+  return db.getAllProduits()
+})
+
+ipcMain.handle("db:vente:ajouter", (_event, vente) => {
+  return db.ajouterVente(vente)
+})
+
+ipcMain.handle("db:vente:tous", () => {
+  return db.getAllVentes()
+})
+
+ipcMain.handle("db:stats", () => {
+  return db.getStats()
+})
+
+ipcMain.handle("db:logs:sync", (_event, limit) => {
+  return db.getLogsSync(limit)
+})
+
+ipcMain.handle("sync:connecter", (_event, url, anonKey) => {
+  return sync.connecter(url, anonKey)
+})
+
+ipcMain.handle("sync:deconnecter", () => {
+  sync.deconnecter()
+  return true
+})
+
+ipcMain.handle("sync:forcer", async () => {
+  const result = await sync.syncToSupabase()
+  const result2 = await sync.syncFromSupabase()
+  return { envoi: result, reception: result2 }
+})
+
+ipcMain.handle("sync:etat", () => {
+  return sync.getEtat()
+})
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -151,13 +206,13 @@ function createWindow() {
     {
       label: "Affichage",
       submenu: [
-        { role: "togglefullscreen", label: "Plein écran" },
+        { role: "togglefullscreen", label: "Plein ecran" },
         { type: "separator" },
-        { role: "toggleDevTools", label: "Outils de développement" },
+        { role: "toggleDevTools", label: "Outils de developpement" },
         { type: "separator" },
         { role: "zoomIn", label: "Zoom avant" },
-        { role: "zoomOut", label: "Zoom arrière" },
-        { role: "resetZoom", label: "Zoom par défaut" },
+        { role: "zoomOut", label: "Zoom arriere" },
+        { role: "resetZoom", label: "Zoom par defaut" },
       ],
     },
   ])
@@ -183,6 +238,10 @@ function createWindow() {
       server = null
     }
   })
+
+  mainWindow.webContents.on("did-finish-load", () => {
+    sync.envoyerEtatConnexion(net.isOnline())
+  })
 }
 
 app.whenReady().then(() => {
@@ -191,9 +250,21 @@ app.whenReady().then(() => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+
+  sync.setOnline(net.isOnline())
+  sync.startAutoSync()
 })
 
 app.on("window-all-closed", () => {
+  sync.stopAutoSync()
   if (server) server.close()
   if (process.platform !== "darwin") app.quit()
+})
+
+app.on("online", () => {
+  sync.setOnline(true)
+})
+
+app.on("offline", () => {
+  sync.setOnline(false)
 })

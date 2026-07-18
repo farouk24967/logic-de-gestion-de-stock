@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt } from "lucide-react"
+import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Camera, X, Scan, AlertTriangle } from "lucide-react"
 import { useData, Product } from "@/lib/store"
+import { ScannerInput, ScannerWebcam, useScanner } from "@/components/scanner"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -33,6 +34,24 @@ export default function POSPage() {
     discount: number
     paymentMethod: string
   } | null>(null)
+  const [showWebcam, setShowWebcam] = useState(false)
+  const [scanError, setScanError] = useState("")
+  const { startListening } = useScanner()
+
+  const handleScan = useCallback((code: string) => {
+    const found = products.find((p) => p.barcode === code || p.sku === code)
+    if (found) {
+      setScanError("")
+      addToCart(found)
+    } else {
+      setScanError(`Produit non enregistré (code: ${code})`)
+    }
+  }, [products])
+
+  useEffect(() => {
+    const cleanup = startListening(handleScan)
+    return cleanup
+  }, [startListening, handleScan])
 
   const filtered = products.filter(
     (p) =>
@@ -134,23 +153,71 @@ export default function POSPage() {
               Sélectionnez des produits pour les ajouter au panier
             </p>
           </div>
-          {lowStockProducts.length > 0 && (
-            <span className="text-xs bg-amber-500/10 text-amber-500 px-3 py-1 rounded-full">
-              {lowStockProducts.length} produit(s) en stock faible
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowWebcam(true)}
+              className="gap-1"
+            >
+              <Camera className="h-4 w-4" />
+              Scan
+            </Button>
+            {lowStockProducts.length > 0 && (
+              <span className="text-xs bg-amber-500/10 text-amber-500 px-3 py-1 rounded-full">
+                {lowStockProducts.length} produit(s) en stock faible
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Rechercher par nom ou SKU..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full h-10 pl-10 pr-4 rounded-xl border bg-card/50 backdrop-blur focus:outline-none focus:ring-2 focus:ring-primary text-sm"
-          />
+        <div className="flex gap-2">
+          <div className="flex-1 relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Rechercher par nom ou SKU..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full h-10 pl-10 pr-4 rounded-xl border bg-card/50 backdrop-blur focus:outline-none focus:ring-2 focus:ring-primary text-sm"
+            />
+          </div>
+          <div className="w-64">
+            <ScannerInput onScan={handleScan} placeholder="Scan code-barres..." />
+          </div>
         </div>
+
+        {showWebcam && (
+          <Card className="border-primary/30">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Camera className="h-4 w-4 text-primary" />
+                  <span className="text-sm font-medium">Scan par caméra</span>
+                </div>
+                <button
+                  onClick={() => setShowWebcam(false)}
+                  className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <ScannerWebcam onScan={(code) => { setShowWebcam(false); handleScan(code) }} onClose={() => setShowWebcam(false)} />
+            </CardContent>
+          </Card>
+        )}
+
+        {scanError && (
+          <Card className="border-red-200 bg-red-50/50 dark:border-red-800 dark:bg-red-900/10">
+            <CardContent className="flex items-center gap-3 p-3">
+              <AlertTriangle className="h-5 w-5 text-red-500 flex-shrink-0" />
+              <p className="text-sm font-medium text-red-600 dark:text-red-400">{scanError}</p>
+              <button onClick={() => setScanError("")} className="ml-auto h-5 w-5 rounded flex items-center justify-center text-red-400 hover:text-red-600">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </CardContent>
+          </Card>
+        )}
 
         {products.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
