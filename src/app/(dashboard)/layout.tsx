@@ -1,7 +1,5 @@
 "use client"
 
-export const dynamic = "force-dynamic"
-
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
@@ -9,10 +7,12 @@ import {
   Package, LayoutDashboard, Users, ShoppingCart, Settings, Truck,
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
-  Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu
+  Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu, Network, Database
 } from "lucide-react"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Button } from "@/components/ui/button"
 import { useAuth, useData, initStorage } from "@/lib/store"
+import { SyncStatusIndicator } from "@/components/sync-status"
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -64,7 +64,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <NavItem href="/" icon={<LayoutDashboard size={20} />} label="Tableau de Bord" active={pathname === "/"} />
           <NavItem href="/ai" icon={<Sparkles size={20} />} label="Assistant IA" active={pathname === "/ai"} />
           <NavItem href="/scan" icon={<Barcode size={20} />} label="Scan" active={pathname === "/scan"} />
+          <NavItem href="/wifi-local" icon={<Network size={20} />} label="WiFi Sync" active={pathname === "/wifi-local"} />
           <NavItem href="/analytics" icon={<BarChart3 size={20} />} label="Analyses" active={pathname === "/analytics"} />
+          <NavItem href="/database" icon={<Database size={20} />} label="Base de données" active={pathname === "/database"} />
 
           <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Catalogue</p>
           <NavItem href="/products" icon={<Package size={20} />} label="Produits" active={pathname === "/products"} badge={outOfStock.length > 0 ? outOfStock.length.toString() : undefined} />
@@ -144,16 +146,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <header className="h-16 flex items-center justify-between px-4 sm:px-6 border-b bg-background/50 backdrop-blur-sm">
           <div className="flex items-center gap-2 sm:gap-4">
             <Sheet>
-              <SheetTrigger
-                render={
-                  <button
-                    type="button"
-                    className="md:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted transition-colors"
-                  />
-                }
-              >
-                <Menu className="h-5 w-5" />
-                <span className="sr-only">Toggle Menu</span>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu className="h-5 w-5" />
+                  <span className="sr-only">Toggle Menu</span>
+                </Button>
               </SheetTrigger>
               <SheetContent side="left" className="p-0 w-72 flex flex-col">
                 <div className="p-6 flex items-center gap-3 border-b">
@@ -170,6 +167,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </h1>
           </div>
           <div className="flex items-center gap-3">
+            {/* Sync Status */}
+            <SyncStatusIndicator />
             {/* Scan rapide */}
             <Link href="/scan" className="h-9 w-9 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors" title="Scan code-barres">
               <Barcode size={18} />

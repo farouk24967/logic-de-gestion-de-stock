@@ -6,8 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useData, Product, Category } from "@/lib/store"
-import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera, QrCode } from "lucide-react"
-import { QRCode } from "@/components/qr-code"
+import { generateProductQRDataUrl } from "@/lib/utils"
+import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera, QrCode, Printer, Download as DownloadIcon } from "lucide-react"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -32,6 +32,46 @@ export default function ProductsPage() {
   const [bulkField, setBulkField] = useState("")
   const [bulkValue, setBulkValue] = useState("")
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [qrProduct, setQrProduct] = useState<Product | null>(null)
+  const [qrDataUrl, setQrDataUrl] = useState("")
+  const [qrLoading, setQrLoading] = useState(false)
+
+  const openQr = async (product: Product) => {
+    setQrProduct(product)
+    setQrLoading(true)
+    const url = await generateProductQRDataUrl(product, 300)
+    setQrDataUrl(url)
+    setQrLoading(false)
+  }
+
+  const printQr = () => {
+    const w = window.open("", "_blank")
+    if (!w) return
+    w.document.write(`<!DOCTYPE html><html><head><title>QR - ${qrProduct?.name}</title>
+      <style>
+        @page { margin: 0; }
+        body { display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; font-family: sans-serif; }
+        .qr-wrap { text-align: center; padding: 20px; }
+        .qr-wrap img { width: 280px; height: 280px; image-rendering: pixelated; }
+        .qr-wrap h3 { margin: 12px 0 4px; font-size: 16px; }
+        .qr-wrap p { margin: 0; font-size: 12px; color: #666; }
+      </style></head><body>
+      <div class="qr-wrap">
+        <img src="${qrDataUrl}" alt="QR Code" />
+        <h3>${qrProduct?.name || ""}</h3>
+        <p>${qrProduct?.sku || ""}${qrProduct?.barcode ? " · " + qrProduct.barcode : ""}</p>
+      </div>
+      <script>window.onload=()=>{window.print()}<\/script>
+    </body></html>`)
+    w.document.close()
+  }
+
+  const downloadQr = () => {
+    const a = document.createElement("a")
+    a.href = qrDataUrl
+    a.download = `QR_${qrProduct?.name.replace(/\s+/g, "_") || "produit"}.png`
+    a.click()
+  }
 
   const filtered = products.filter((p) => {
     const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -297,6 +337,7 @@ export default function ProductsPage() {
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <Button variant="ghost" size="icon-sm" onClick={() => openEdit(product)}><Edit3 size={14} /></Button>
+                            <Button variant="ghost" size="icon-sm" onClick={() => openQr(product)}><QrCode size={14} /></Button>
                             <Button variant="ghost" size="icon-sm" onClick={() => duplicateProduct(product)}><Copy size={14} /></Button>
                             <Button variant="ghost" size="icon-sm" onClick={() => deleteProduct(product.id)}><Trash2 size={14} /></Button>
                           </div>
@@ -347,15 +388,6 @@ export default function ProductsPage() {
                       <Input value={editing.barcode} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} placeholder="Code-barres" />
                       <Button variant="outline" size="sm" onClick={() => setEditing({ ...editing, barcode: generateBarcode() })}>Générer</Button>
                     </div>
-                    {editing.barcode && (
-                      <div className="flex items-center gap-3 mt-2 p-2 rounded-lg bg-muted/30">
-                        <QRCode data={editing.barcode} size={64} />
-                        <div>
-                          <p className="text-xs text-muted-foreground">QR Code du produit</p>
-                          <p className="text-xs font-mono text-muted-foreground">{editing.barcode}</p>
-                        </div>
-                      </div>
-                    )}
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Catégorie</label>
@@ -464,6 +496,37 @@ export default function ProductsPage() {
           <DialogFooter showCloseButton>
             <Button onClick={save} disabled={!editing?.name.trim()}>
               {products.find((p) => p.id === editing?.id) ? "Enregistrer" : "Créer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!qrProduct} onOpenChange={(open) => { if (!open) { setQrProduct(null); setQrDataUrl("") } }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>QR Code - {qrProduct?.name || ""}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-4 py-4">
+            {qrLoading ? (
+              <div className="h-[300px] w-[300px] rounded-xl bg-muted animate-pulse flex items-center justify-center text-sm text-muted-foreground">Génération...</div>
+            ) : qrDataUrl ? (
+              <>
+                <img src={qrDataUrl} alt={`QR ${qrProduct?.name}`} className="w-[280px] h-[280px] rounded-xl border" />
+                <p className="text-xs text-muted-foreground text-center max-w-[280px] break-all">
+                  {qrProduct?.sku && <span>SKU: {qrProduct.sku} &bull; </span>}
+                  {qrProduct?.barcode && <span>Code: {qrProduct.barcode}</span>}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Erreur de génération</p>
+            )}
+          </div>
+          <DialogFooter showCloseButton>
+            <Button variant="outline" onClick={downloadQr} disabled={!qrDataUrl} className="gap-1">
+              <DownloadIcon size={14} /> Télécharger
+            </Button>
+            <Button onClick={printQr} disabled={!qrDataUrl} className="gap-1">
+              <Printer size={14} /> Imprimer
             </Button>
           </DialogFooter>
         </DialogContent>

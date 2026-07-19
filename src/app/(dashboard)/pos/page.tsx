@@ -1,11 +1,10 @@
 "use client"
 
-import { useState, useMemo, useRef, useEffect, useCallback } from "react"
+import { useState, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Camera, X, Scan, AlertTriangle } from "lucide-react"
+import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer } from "lucide-react"
 import { useData, Product } from "@/lib/store"
-import { ScannerInput, ScannerWebcam, useScanner } from "@/components/scanner"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -21,7 +20,7 @@ type CartItem = {
 type PaymentMethod = "cash" | "card" | "mobile"
 
 export default function POSPage() {
-  const { products, addSale, updateProductStock, customers } = useData()
+  const { products, addSale, updateProductStock, customers, settings } = useData()
   const [cart, setCart] = useState<CartItem[]>([])
   const [search, setSearch] = useState("")
   const [discount, setDiscount] = useState(0)
@@ -34,24 +33,6 @@ export default function POSPage() {
     discount: number
     paymentMethod: string
   } | null>(null)
-  const [showWebcam, setShowWebcam] = useState(false)
-  const [scanError, setScanError] = useState("")
-  const { startListening } = useScanner()
-
-  const handleScan = useCallback((code: string) => {
-    const found = products.find((p) => p.barcode === code || p.sku === code)
-    if (found) {
-      setScanError("")
-      addToCart(found)
-    } else {
-      setScanError(`Produit non enregistré (code: ${code})`)
-    }
-  }, [products])
-
-  useEffect(() => {
-    const cleanup = startListening(handleScan)
-    return cleanup
-  }, [startListening, handleScan])
 
   const filtered = products.filter(
     (p) =>
@@ -138,6 +119,74 @@ export default function POSPage() {
     setSelectedCustomerId(undefined)
   }
 
+  const printReceipt = () => {
+    if (!lastSale) return
+    const w = window.open("", "_blank")
+    if (!w) return
+    const storeName = settings.storeName || "Mon Magasin"
+    const logo = settings.logo
+    const date = new Date().toLocaleDateString("fr-FR")
+    const time = new Date().toLocaleTimeString("fr-FR")
+    const payLabel = lastSale.paymentMethod === "cash" ? "Espèces"
+      : lastSale.paymentMethod === "card" ? "Carte" : "Mobile"
+
+    w.document.write(`<!DOCTYPE html><html><head><title>Reçu - ${storeName}</title>
+      <style>
+        @page { margin: 5mm; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; color: #000; display: flex; justify-content: center; }
+        .receipt { width: 80mm; padding: 10px; }
+        .header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed #000; }
+        .header img { max-width: 60px; max-height: 60px; margin-bottom: 6px; }
+        .header h2 { font-size: 16px; font-weight: bold; text-transform: uppercase; }
+        .header .welcome { font-size: 11px; margin-top: 4px; color: #444; }
+        .header .info { font-size: 10px; color: #666; margin-top: 4px; }
+        .items { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+        .items th { text-align: left; font-size: 10px; border-bottom: 1px solid #000; padding: 4px 0; }
+        .items td { padding: 3px 0; font-size: 11px; }
+        .items .qty { text-align: center; }
+        .items .price { text-align: right; }
+        .total { border-top: 1px dashed #000; padding-top: 6px; margin-top: 4px; }
+        .total-row { display: flex; justify-content: space-between; font-size: 13px; }
+        .total-row.grand { font-size: 16px; font-weight: bold; margin-top: 4px; }
+        .footer { text-align: center; margin-top: 12px; padding-top: 8px; border-top: 1px dashed #000; font-size: 10px; color: #666; }
+      </style></head><body>
+      <div class="receipt">
+        <div class="header">
+          ${logo ? `<img src="${logo}" alt="Logo" />` : ""}
+          <h2>${storeName}</h2>
+          <div class="welcome">Bienvenue chez ${storeName}</div>
+          <div class="info">${date} &nbsp; ${time}</div>
+          ${settings.address ? `<div class="info">${settings.address}</div>` : ""}
+          ${settings.phone ? `<div class="info">Tél: ${settings.phone}</div>` : ""}
+        </div>
+        <table class="items">
+          <thead><tr><th>Article</th><th class="qty">Qté</th><th class="price">Prix</th></tr></thead>
+          <tbody>
+            ${lastSale.items.map((item) => `
+              <tr>
+                <td>${item.name}</td>
+                <td class="qty">${item.quantity}</td>
+                <td class="price">${fmtDZD(item.price * item.quantity)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+        <div class="total">
+          <div class="total-row"><span>Sous-total</span><span>${fmtDZD(lastSale.items.reduce((s, i) => s + i.price * i.quantity, 0))}</span></div>
+          ${lastSale.discount > 0 ? `<div class="total-row" style="color:#16a34a"><span>Réduction (${lastSale.discount}%)</span><span>-${fmtDZD(lastSale.total * lastSale.discount / (100 - lastSale.discount))}</span></div>` : ""}
+          <div class="total-row grand"><span>Total</span><span>${fmtDZD(lastSale.total)}</span></div>
+        </div>
+        <div class="footer">
+          <p>Paiement par ${payLabel}</p>
+          <p style="margin-top:4px">Merci de votre visite !</p>
+        </div>
+      </div>
+      <script>window.onload=()=>{window.print()}<\/script>
+    </body></html>`)
+    w.document.close()
+  }
+
   const lowStockProducts = useMemo(
     () => products.filter((p) => p.stock <= p.min_stock),
     [products]
@@ -153,71 +202,23 @@ export default function POSPage() {
               Sélectionnez des produits pour les ajouter au panier
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowWebcam(true)}
-              className="gap-1"
-            >
-              <Camera className="h-4 w-4" />
-              Scan
-            </Button>
-            {lowStockProducts.length > 0 && (
-              <span className="text-xs bg-amber-500/10 text-amber-500 px-3 py-1 rounded-full">
-                {lowStockProducts.length} produit(s) en stock faible
-              </span>
-            )}
-          </div>
+          {lowStockProducts.length > 0 && (
+            <span className="text-xs bg-amber-500/10 text-amber-500 px-3 py-1 rounded-full">
+              {lowStockProducts.length} produit(s) en stock faible
+            </span>
+          )}
         </div>
 
-        <div className="flex gap-2">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Rechercher par nom ou SKU..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full h-10 pl-10 pr-4 rounded-xl border bg-card/50 backdrop-blur focus:outline-none focus:ring-2 focus:ring-primary text-sm"
-            />
-          </div>
-          <div className="w-64">
-            <ScannerInput onScan={handleScan} placeholder="Scan code-barres..." />
-          </div>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Rechercher par nom ou SKU..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full h-10 pl-10 pr-4 rounded-xl border bg-card/50 backdrop-blur focus:outline-none focus:ring-2 focus:ring-primary text-sm"
+          />
         </div>
-
-        {showWebcam && (
-          <Card className="border-primary/30">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Camera className="h-4 w-4 text-primary" />
-                  <span className="text-sm font-medium">Scan par caméra</span>
-                </div>
-                <button
-                  onClick={() => setShowWebcam(false)}
-                  className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <ScannerWebcam onScan={(code) => { setShowWebcam(false); handleScan(code) }} onClose={() => setShowWebcam(false)} />
-            </CardContent>
-          </Card>
-        )}
-
-        {scanError && (
-          <Card className="border-red-200 bg-red-50/50 dark:border-red-800 dark:bg-red-900/10">
-            <CardContent className="flex items-center gap-3 p-3">
-              <AlertTriangle className="h-5 w-5 text-red-500 flex-shrink-0" />
-              <p className="text-sm font-medium text-red-600 dark:text-red-400">{scanError}</p>
-              <button onClick={() => setScanError("")} className="ml-auto h-5 w-5 rounded flex items-center justify-center text-red-400 hover:text-red-600">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </CardContent>
-          </Card>
-        )}
 
         {products.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
@@ -404,8 +405,12 @@ export default function POSPage() {
       {showReceipt && lastSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <Card className="w-96 bg-card shadow-2xl">
-            <CardHeader className="text-center border-b">
-              <CardTitle className="text-lg">Reçu de Vente</CardTitle>
+            <CardHeader className="text-center border-b space-y-2">
+              {settings.logo && (
+                <img src={settings.logo} alt="Logo" className="h-14 w-14 mx-auto rounded-full object-cover border" />
+              )}
+              <CardTitle className="text-lg">{settings.storeName || "Mon Magasin"}</CardTitle>
+              <p className="text-xs text-muted-foreground">Bienvenue chez {settings.storeName || "Mon Magasin"}</p>
             </CardHeader>
             <CardContent className="space-y-3 py-4">
               <div className="text-center text-sm text-muted-foreground">
@@ -441,8 +446,11 @@ export default function POSPage() {
                   : "Mobile"}
               </div>
             </CardContent>
-            <div className="p-4 border-t">
-              <Button onClick={() => setShowReceipt(false)} className="w-full">
+            <div className="p-4 border-t flex gap-2">
+              <Button variant="outline" onClick={printReceipt} className="flex-1 gap-1">
+                <Printer size={16} /> Imprimer
+              </Button>
+              <Button onClick={() => setShowReceipt(false)} className="flex-1">
                 Fermer
               </Button>
             </div>
