@@ -12,7 +12,7 @@
     "electron:build": "npm run build && electron-builder",
     "electron:start": "electron .",
     "electron:rebuild": "electron-rebuild -f -w better-sqlite3",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "node -e \"try{require('electron')}catch(e){process.exit(0)}\" && electron-builder install-app-deps || true",
     "mobile:build": "npm run build && npx cap copy",
     "mobile:sync": "npx cap copy",
     "mobile:android": "npx cap open android",
@@ -27,7 +27,6 @@
     "@supabase/supabase-js": "^2.108.1",
     "@tanstack/react-query": "^5.100.14",
     "@zxing/library": "^0.21.3",
-    "better-sqlite3": "^11.8.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "^12.40.0",
@@ -98,5 +97,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "wait-on": "^9.0.10"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.8.1"
   }
 }
