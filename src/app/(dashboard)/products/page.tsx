@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input"
 import { useData, Product, Category } from "@/lib/store"
 import { generateProductQRDataUrl } from "@/lib/utils"
+import { CameraScanner } from "@/components/camera-scanner"
+import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
 import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera, QrCode, Printer, Download as DownloadIcon } from "lucide-react"
 
 function fmtDZD(n: number) {
@@ -35,6 +37,8 @@ export default function ProductsPage() {
   const [qrProduct, setQrProduct] = useState<Product | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState("")
   const [qrLoading, setQrLoading] = useState(false)
+  const [scanOpen, setScanOpen] = useState(false)
+  const [scanNote, setScanNote] = useState("")
 
   const openQr = async (product: Product) => {
     setQrProduct(product)
@@ -89,14 +93,35 @@ export default function ProductsPage() {
     const id = useData.getState().getNextProductId()
     const newP = emptyProduct(id)
     setEditing(newP)
+    setScanNote("")
     setTab("general")
     setDialogOpen(true)
   }
 
-  const openEdit = (p: Product) => {
+  const openEdit = (p: Product, note = "") => {
     setEditing({ ...p, tags: [...p.tags], images: [...p.images] })
+    setScanNote(note)
     setTab("general")
     setDialogOpen(true)
+  }
+
+  // Scan caméra : le produit est ajouté tout de suite s'il n'existe pas, puis on ouvre l'édition.
+  const handleScan = (code: string) => {
+    const scan = parseScan(code)
+    if (!scan.raw) return
+    const state = useData.getState()
+    setScanOpen(false)
+    playBeep("ok")
+
+    const existing = findProductByScan(state.products, scan)
+    if (existing) {
+      openEdit(existing, `Produit déjà enregistré : « ${existing.name} ». Vous pouvez le modifier.`)
+      return
+    }
+
+    const created = buildProductFromScan(scan, state.getNextProductId(), state.generateSku(""))
+    state.addProduct(created)
+    openEdit(created, "Nouveau produit ajouté automatiquement. Complétez le nom, le prix et le stock, puis enregistrez.")
   }
 
   const duplicateProduct = (p: Product) => {
@@ -241,9 +266,19 @@ export default function ProductsPage() {
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={importCsv} className="gap-1"><Upload size={14} />Import</Button>
           <Button variant="outline" size="sm" onClick={exportCsv} className="gap-1"><Download size={14} />Export</Button>
+          <Button variant="outline" onClick={() => setScanOpen((v) => !v)} className="gap-2"><Camera size={16} />{scanOpen ? "Fermer le scan" : "Scanner"}</Button>
           <Button onClick={openAdd} className="gap-2"><Plus size={16} />Ajouter</Button>
         </div>
       </div>
+
+      {scanOpen && (
+        <Card className="bg-card/50">
+          <CardContent className="p-4 space-y-2">
+            <p className="text-sm text-muted-foreground">Scannez un QR code ou un code-barres : le produit est ajouté puis vous pouvez le modifier.</p>
+            <CameraScanner onScan={handleScan} onClose={() => setScanOpen(false)} className="max-w-md mx-auto" />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-4 gap-3">
@@ -357,6 +392,11 @@ export default function ProductsPage() {
           <DialogHeader>
             <DialogTitle>{editing && products.find((p) => p.id === editing.id) ? "Modifier" : "Nouveau"} Produit</DialogTitle>
           </DialogHeader>
+          {scanNote && (
+            <p className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300">
+              <QrCode size={14} className="shrink-0" />{scanNote}
+            </p>
+          )}
           {editing && (
             <>
               {/* Tabs */}
