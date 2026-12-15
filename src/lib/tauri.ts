@@ -20,7 +20,7 @@ export type Product = {
 
 export async function getProducts(): Promise<Product[]> {
   // Check if we are running in a Tauri window to avoid crashing in standard browser during dev
-  if (typeof window !== "undefined" && window.__TAURI_INTERNALS__) {
+  if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const result = await invoke<CommandResult<Product[]>>("get_products");
     if (result.success && result.data) {
       return result.data;
@@ -45,7 +45,7 @@ export async function getProducts(): Promise<Product[]> {
 }
 
 export async function createProduct(product: Omit<Product, "id">): Promise<number> {
-  if (typeof window !== "undefined" && window.__TAURI_INTERNALS__) {
+  if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const result = await invoke<CommandResult<number>>("create_product", { ...product });
     if (result.success && result.data) {
       return result.data;

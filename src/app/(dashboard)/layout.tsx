@@ -146,11 +146,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <header className="h-16 flex items-center justify-between px-4 sm:px-6 border-b bg-background/50 backdrop-blur-sm">
           <div className="flex items-center gap-2 sm:gap-4">
             <Sheet>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="md:hidden">
-                  <Menu className="h-5 w-5" />
-                  <span className="sr-only">Toggle Menu</span>
-                </Button>
+              <SheetTrigger render={<Button variant="ghost" size="icon" className="md:hidden" />}>
+                <Menu className="h-5 w-5" />
+                <span className="sr-only">Toggle Menu</span>
               </SheetTrigger>
               <SheetContent side="left" className="p-0 w-72 flex flex-col">
                 <div className="p-6 flex items-center gap-3 border-b">
