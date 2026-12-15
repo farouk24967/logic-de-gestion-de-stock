@@ -251,7 +251,6 @@ type UserData = {
 type AuthState = {
   user: User | null; loading: boolean
   login: (username: string, password: string) => Promise<boolean | string>
-  register: (username: string, password: string) => Promise<boolean | string>
   logout: () => void
   restoreSession: () => Promise<void>
   deleteAccount: () => Promise<boolean>
@@ -375,8 +374,6 @@ export async function initStorage() {
       await Promise.all(keys.map(key => syncFromFileToLocal(key)))
     } catch {
       await Promise.all([
-        syncFromFileToLocal("app_users"),
-        syncFromFileToLocal("app_passwords"),
         syncFromFileToLocal("app_current_user"),
       ])
     }
@@ -510,64 +507,34 @@ if (typeof window !== 'undefined') {
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
   loading: true,
-  login: async (username: string, password: string) => {
-    if (isSupabaseConfigured && supabase) {
-      const email = `${username}@inventra.app`
-      try {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) return error.message || "Identifiants incorrects"
-        const { data: sessionData } = await supabase.auth.getSession()
-        const authUser = sessionData.session?.user
-        if (!authUser) return false
-        const user: User = { id: authUser.id, username }
-        set({ user })
-        saveCurrentUser(user)
-        startTokenRefresh()
-        return true
-      } catch {
-        // Si hors-ligne, tenter login local
-      }
+  login: async (rawUsername: string, password: string) => {
+    // Connexion uniquement : les comptes sont créés à l'avance dans Supabase Auth
+    // (aucune inscription depuis l'application, aucun mot de passe stocké en local).
+    const username = rawUsername.trim().toLowerCase()
+    if (!isSupabaseConfigured || !supabase) {
+      return "Service non configuré : variables NEXT_PUBLIC_SUPABASE_URL et NEXT_PUBLIC_SUPABASE_ANON_KEY manquantes."
     }
-    const users = loadUsers()
-    const passwords = loadPasswords()
-    const user = users.find((u) => u.username === username)
-    if (!user || passwords[username] !== password) return "Nom d'utilisateur ou mot de passe incorrect"
-    const mapped: User = { id: String(user.id), username: user.username }
-    set({ user: mapped })
-    saveCurrentUser(mapped)
-    return true
-  },
-  register: async (username: string, password: string) => {
-    if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
-      const email = `${username}@inventra.app`
-      try {
-        const { error } = await supabase.auth.signUp({ email, password })
-        if (error) { console.error("Supabase signUp error:", error); return error.message || "Erreur inconnue" }
-        const { data: sessionData } = await supabase.auth.getSession()
-        const authUser = sessionData.session?.user
-        if (!authUser) return false
-        const user: User = { id: authUser.id, username }
-        await saveUserDataToSupabase(authUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
-        set({ user })
-        saveCurrentUser(user)
-        startTokenRefresh()
-        return true
-      } catch {
-        return "Erreur de connexion, vérifiez votre réseau"
-      }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return "Pas de connexion Internet. Connectez-vous à Internet pour vous identifier."
     }
-    const users = loadUsers()
-    if (users.find((u) => u.username === username)) return false
-    const newUser: User = { id: String(Date.now()), username }
-    const newUsers = [...users, newUser]
-    const passwords = loadPasswords()
-    passwords[username] = password
-    savePasswords(passwords)
-    saveUsers(newUsers)
-    await saveUserDataToStorage(newUser.id, JSON.parse(JSON.stringify(EMPTY_DATA)))
-    set({ user: newUser })
-    saveCurrentUser(newUser)
-    return true
+    const email = `${username}@inventra.app`
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) {
+        if (/invalid login credentials/i.test(error.message)) return "Nom d'utilisateur ou mot de passe incorrect"
+        return error.message || "Identifiants incorrects"
+      }
+      const { data: sessionData } = await supabase.auth.getSession()
+      const authUser = sessionData.session?.user
+      if (!authUser) return "Connexion impossible, réessayez."
+      const user: User = { id: authUser.id, username }
+      set({ user })
+      saveCurrentUser(user)
+      startTokenRefresh()
+      return true
+    } catch {
+      return "Serveur injoignable pour le moment. Réessayez dans quelques secondes."
+    }
   },
   logout: () => {
     if (isSupabaseConfigured && supabase) {
@@ -613,18 +580,6 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 }))
-
-function loadUsers(): User[] {
-  try { return JSON.parse(localStorage.getItem("app_users") || "[]") } catch { return [] }
-}
-function saveUsers(users: User[]) { saveToBoth("app_users", users) }
-
-function loadPasswords(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem("app_passwords") || "{}") } catch { return {} }
-}
-function savePasswords(passwords: Record<string, string>) {
-  saveToBoth("app_passwords", passwords)
-}
 
 /** Mutation sync : lit IndexedDB, applique la mutation, sauvegarde partout */
 async function withSync(userId: string, mutate: (data: UserData) => void) {

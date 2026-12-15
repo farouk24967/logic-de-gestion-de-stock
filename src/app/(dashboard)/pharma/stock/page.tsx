@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { Search, Plus, AlertTriangle, Edit, Trash2, Pill, Check, Download } from "lucide-react"
+import { Search, Plus, AlertTriangle, Edit, Trash2, Pill, Check, Download, XCircle } from "lucide-react"
 
 export default function PharmaStockPage() {
   const { pharmaStock, suppliers, addPharmaStock, updatePharmaStockQuantite, deletePharmaStock } = useData()

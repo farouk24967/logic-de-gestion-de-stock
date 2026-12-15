@@ -7,11 +7,11 @@ import { Input } from "@/components/ui/input"
 import { Package } from "lucide-react"
 
 export default function LoginPage() {
-  const [tab, setTab] = useState<"login" | "register">("login")
+  const [loading, setLoading] = useState(false)
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
-  const { login, register } = useAuth()
+  const { login } = useAuth()
 
   useEffect(() => {
     ;(async () => {
@@ -35,15 +35,11 @@ export default function LoginPage() {
       setError("Veuillez remplir tous les champs")
       return
     }
-    if (tab === "login") {
-      const ok = await login(username, password)
-      if (ok === true) { window.location.href = "/" }
-      else { setError(typeof ok === "string" ? ok : "Nom d'utilisateur ou mot de passe incorrect") }
-    } else {
-      const ok = await register(username, password)
-      if (ok === true) { window.location.href = "/" }
-      else { setError(typeof ok === "string" ? ok : "Ce nom d'utilisateur existe déjà") }
-    }
+    setLoading(true)
+    const ok = await login(username, password)
+    setLoading(false)
+    if (ok === true) { window.location.href = "/" }
+    else { setError(typeof ok === "string" ? ok : "Nom d'utilisateur ou mot de passe incorrect") }
   }
 
   return (
@@ -60,25 +56,6 @@ export default function LoginPage() {
         </div>
 
         <div className="rounded-xl border bg-card p-6 shadow-sm">
-          <div className="flex mb-6 rounded-lg bg-muted p-1">
-            <button
-              onClick={() => setTab("login")}
-              className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${
-                tab === "login" ? "bg-background shadow-sm" : "text-muted-foreground"
-              }`}
-            >
-              Connexion
-            </button>
-            <button
-              onClick={() => setTab("register")}
-              className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${
-                tab === "register" ? "bg-background shadow-sm" : "text-muted-foreground"
-              }`}
-            >
-              Inscription
-            </button>
-          </div>
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Nom d'utilisateur</label>
@@ -86,6 +63,8 @@ export default function LoginPage() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Entrez votre nom"
+                autoCapitalize="none"
+                autoComplete="username"
               />
             </div>
             <div className="space-y-2">
@@ -95,6 +74,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Entrez votre mot de passe"
+                autoComplete="current-password"
               />
             </div>
 
@@ -102,14 +82,14 @@ export default function LoginPage() {
               <p className="text-sm text-destructive">{error}</p>
             )}
 
-            <Button type="submit" className="w-full h-10">
-              {tab === "login" ? "Se connecter" : "Créer un compte"}
+            <Button type="submit" className="w-full h-10" disabled={loading}>
+              {loading ? "Connexion..." : "Se connecter"}
             </Button>
           </form>
         </div>
 
         <p className="text-xs text-center text-muted-foreground">
-          Chaque utilisateur a ses propres données et son tableau de bord
+          Accès réservé. Vos identifiants vous ont été fournis.
         </p>
       </div>
     </div>
