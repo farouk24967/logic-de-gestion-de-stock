@@ -20,7 +20,7 @@ export const supabase = isSupabaseConfigured
         // Timeout court pour ne pas bloquer l'app
         fetch: (url, options) => {
           const controller = new AbortController()
-          const id = setTimeout(() => controller.abort(), 8000)
+          const id = setTimeout(() => controller.abort(), 20000)
           return fetch(url, { ...options, signal: controller.signal }).finally(
             () => clearTimeout(id)
           )
