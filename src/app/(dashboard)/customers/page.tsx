@@ -17,6 +17,8 @@ const emptyCustomer = () => ({
   name: "",
   email: "",
   phone: "",
+  address: "",
+  notes: "",
   points: 0,
   orders: 0,
   lastPurchase: "",

@@ -165,7 +165,7 @@ export default function AnalyticsPage() {
                   <YAxis tick={{ fontSize: 12 }} className="text-muted-foreground" />
                   <Tooltip
                     contentStyle={{ borderRadius: "12px", border: "1px solid hsl(var(--border))", background: "hsl(var(--popover))" }}
-                    formatter={(value: number) => [`${value} unités`, "Stock"]}
+                    formatter={(value) => [`${Number(value)} unités`, "Stock"]}
                   />
                   <Line type="monotone" dataKey="stock" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 6 }} />
                 </LineChart>
@@ -189,7 +189,7 @@ export default function AnalyticsPage() {
                   <YAxis tick={{ fontSize: 12 }} className="text-muted-foreground" />
                   <Tooltip
                     contentStyle={{ borderRadius: "12px", border: "1px solid hsl(var(--border))", background: "hsl(var(--popover))" }}
-                    formatter={(value: number) => [fmtDZD(value), "Valeur"]}
+                    formatter={(value) => [fmtDZD(Number(value)), "Valeur"]}
                   />
                   <Area type="monotone" dataKey="value" stroke="#10b981" fill="#10b981" fillOpacity={0.15} strokeWidth={2} />
                 </AreaChart>
@@ -283,7 +283,7 @@ export default function AnalyticsPage() {
                       outerRadius={100}
                       paddingAngle={3}
                       dataKey="value"
-                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                      label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
                     >
                       {categoryDist.map((_, i) => (
                         <Cell key={i} fill={COLORS[i % COLORS.length]} />
@@ -291,7 +291,7 @@ export default function AnalyticsPage() {
                     </Pie>
                     <Tooltip
                       contentStyle={{ borderRadius: "12px", border: "1px solid hsl(var(--border))", background: "hsl(var(--popover))" }}
-                      formatter={(value: number) => [`${value} unités`, "Quantité"]}
+                      formatter={(value) => [`${Number(value)} unités`, "Quantité"]}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -320,7 +320,7 @@ export default function AnalyticsPage() {
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={120} className="text-muted-foreground" />
                     <Tooltip
                       contentStyle={{ borderRadius: "12px", border: "1px solid hsl(var(--border))", background: "hsl(var(--popover))" }}
-                      formatter={(value: number) => [`${value} vendu(s)`, "Quantité"]}
+                      formatter={(value) => [`${Number(value)} vendu(s)`, "Quantité"]}
                     />
                     <Bar dataKey="qty" fill="#a78bfa" radius={[0, 4, 4, 0]} label={{ position: "right", fontSize: 11 }} />
                   </BarChart>
