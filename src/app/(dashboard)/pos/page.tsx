@@ -3,11 +3,12 @@
 import { useState, useMemo, useRef, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer, Camera, Ban, CheckCircle, HelpCircle } from "lucide-react"
-import { useData, Product } from "@/lib/store"
+import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer, Camera, Ban, CheckCircle, HelpCircle, FileText, Image as ImageIcon } from "lucide-react"
+import { useData, useAuth, Product } from "@/lib/store"
 import { CameraScanner } from "@/components/camera-scanner"
 import { ScannerInput } from "@/components/scanner"
 import { parseScan, findProductByScan, playBeep } from "@/lib/scan"
+import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG } from "@/lib/ticket"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -45,11 +46,50 @@ export default function POSPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | undefined>(undefined)
   const [showReceipt, setShowReceipt] = useState(false)
   const [lastSale, setLastSale] = useState<{
+    id: number
+    date: string
     items: CartItem[]
     total: number
     discount: number
     paymentMethod: string
+    customerName?: string
+    pointsEarned: number
   } | null>(null)
+  const { user } = useAuth()
+  const [ticketUrl, setTicketUrl] = useState("")
+  const [ticketBusy, setTicketBusy] = useState<"pdf" | "png" | null>(null)
+  const [ticketError, setTicketError] = useState("")
+
+  const ticketData = useMemo<TicketData | null>(() => {
+    if (!lastSale) return null
+    return {
+      id: lastSale.id,
+      date: lastSale.date,
+      storeName: settings.storeName || "Mon Magasin",
+      address: settings.address,
+      phone: settings.phone,
+      email: settings.email,
+      whatsapp: settings.whatsapp,
+      logo: settings.logo,
+      customerName: lastSale.customerName,
+      cashier: user?.username,
+      paymentMethod: lastSale.paymentMethod,
+      items: lastSale.items.map((i) => ({ name: i.name, quantity: i.quantity, price: i.price })),
+      discountPct: lastSale.discount,
+      total: lastSale.total,
+      pointsEarned: lastSale.pointsEarned,
+    }
+  }, [lastSale, settings, user])
+
+  // Aperçu : exactement l'image qui sera téléchargée.
+  useEffect(() => {
+    if (!showReceipt || !ticketData) return
+    let cancelled = false
+    ticketToDataUrl(ticketData)
+      .then((url) => { if (!cancelled) setTicketUrl(url) })
+      .catch(() => { if (!cancelled) setTicketError("Impossible de générer l'aperçu du bon.") })
+    return () => { cancelled = true }
+  }, [showReceipt, ticketData])
 
   const filtered = products.filter(
     (p) =>
@@ -179,78 +219,56 @@ export default function POSPage() {
       }
     }
 
-    setLastSale({ items: [...cart], total, discount, paymentMethod })
+    const soldCustomer = selectedCustomerId ? customers.find((c) => c.id === selectedCustomerId) : undefined
+    setTicketUrl("")
+    setTicketError("")
+    setLastSale({
+      id: sale.id,
+      date: sale.date,
+      items: [...cart],
+      total,
+      discount,
+      paymentMethod,
+      customerName: soldCustomer?.name,
+      pointsEarned: soldCustomer ? Math.floor(total / 100) : 0,
+    })
     setShowReceipt(true)
     updateCart([])
     setDiscount(0)
     setSelectedCustomerId(undefined)
   }
 
-  const printReceipt = () => {
-    if (!lastSale) return
-    const w = window.open("", "_blank")
-    if (!w) return
-    const storeName = settings.storeName || "Mon Magasin"
-    const logo = settings.logo
-    const date = new Date().toLocaleDateString("fr-FR")
-    const time = new Date().toLocaleTimeString("fr-FR")
-    const payLabel = lastSale.paymentMethod === "cash" ? "Espèces"
-      : lastSale.paymentMethod === "card" ? "Carte" : "Mobile"
+  const closeReceipt = () => {
+    setShowReceipt(false)
+    setTicketUrl("")
+    setTicketError("")
+  }
 
-    w.document.write(`<!DOCTYPE html><html><head><title>Reçu - ${storeName}</title>
-      <style>
-        @page { margin: 5mm; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; color: #000; display: flex; justify-content: center; }
-        .receipt { width: 80mm; padding: 10px; }
-        .header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed #000; }
-        .header img { max-width: 60px; max-height: 60px; margin-bottom: 6px; }
-        .header h2 { font-size: 16px; font-weight: bold; text-transform: uppercase; }
-        .header .welcome { font-size: 11px; margin-top: 4px; color: #444; }
-        .header .info { font-size: 10px; color: #666; margin-top: 4px; }
-        .items { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        .items th { text-align: left; font-size: 10px; border-bottom: 1px solid #000; padding: 4px 0; }
-        .items td { padding: 3px 0; font-size: 11px; }
-        .items .qty { text-align: center; }
-        .items .price { text-align: right; }
-        .total { border-top: 1px dashed #000; padding-top: 6px; margin-top: 4px; }
-        .total-row { display: flex; justify-content: space-between; font-size: 13px; }
-        .total-row.grand { font-size: 16px; font-weight: bold; margin-top: 4px; }
-        .footer { text-align: center; margin-top: 12px; padding-top: 8px; border-top: 1px dashed #000; font-size: 10px; color: #666; }
-      </style></head><body>
-      <div class="receipt">
-        <div class="header">
-          ${logo ? `<img src="${logo}" alt="Logo" />` : ""}
-          <h2>${storeName}</h2>
-          <div class="welcome">Bienvenue chez ${storeName}</div>
-          <div class="info">${date} &nbsp; ${time}</div>
-          ${settings.address ? `<div class="info">${settings.address}</div>` : ""}
-          ${settings.phone ? `<div class="info">Tél: ${settings.phone}</div>` : ""}
-        </div>
-        <table class="items">
-          <thead><tr><th>Article</th><th class="qty">Qté</th><th class="price">Prix</th></tr></thead>
-          <tbody>
-            ${lastSale.items.map((item) => `
-              <tr>
-                <td>${item.name}</td>
-                <td class="qty">${item.quantity}</td>
-                <td class="price">${fmtDZD(item.price * item.quantity)}</td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-        <div class="total">
-          <div class="total-row"><span>Sous-total</span><span>${fmtDZD(lastSale.items.reduce((s, i) => s + i.price * i.quantity, 0))}</span></div>
-          ${lastSale.discount > 0 ? `<div class="total-row" style="color:#16a34a"><span>Réduction (${lastSale.discount}%)</span><span>-${fmtDZD(lastSale.total * lastSale.discount / (100 - lastSale.discount))}</span></div>` : ""}
-          <div class="total-row grand"><span>Total</span><span>${fmtDZD(lastSale.total)}</span></div>
-        </div>
-        <div class="footer">
-          <p>Paiement par ${payLabel}</p>
-          <p style="margin-top:4px">Merci de votre visite !</p>
-        </div>
-      </div>
-      <script>window.onload=()=>{window.print()}<\/script>
-    </body></html>`)
+  const downloadTicket = async (kind: "pdf" | "png") => {
+    if (!ticketData || ticketBusy) return
+    setTicketBusy(kind)
+    setTicketError("")
+    try {
+      if (kind === "pdf") await downloadTicketPDF(ticketData)
+      else await downloadTicketPNG(ticketData)
+    } catch {
+      setTicketError("Le téléchargement a échoué. Réessayez.")
+    } finally {
+      setTicketBusy(null)
+    }
+  }
+
+  // Impression : on imprime l'image du bon (aucun texte n'est injecté dans du HTML).
+  const printReceipt = () => {
+    if (!ticketUrl) return
+    const w = window.open("", "_blank")
+    if (!w) {
+      setTicketError("Autorisez les fenêtres pop-up pour imprimer.")
+      return
+    }
+    w.document.write(
+      `<!DOCTYPE html><html><head><title>Bon de caisse</title><style>@page{size:80mm auto;margin:0}html,body{margin:0}img{display:block;width:80mm;max-width:100%}</style></head><body><img src="${ticketUrl}" onload="window.print()"></body></html>`
+    )
     w.document.close()
   }
 
@@ -538,54 +556,30 @@ export default function POSPage() {
       </div>
 
       {showReceipt && lastSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <Card className="w-96 bg-card shadow-2xl">
-            <CardHeader className="text-center border-b space-y-2">
-              {settings.logo && (
-                <img src={settings.logo} alt="Logo" className="h-14 w-14 mx-auto rounded-full object-cover border" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <Card className="flex max-h-[92vh] w-full max-w-sm flex-col overflow-hidden bg-card shadow-2xl">
+            <div className="flex-1 overflow-y-auto bg-muted/40 p-3">
+              {ticketUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={ticketUrl} alt="Aperçu du bon de caisse" className="mx-auto w-full max-w-[320px] rounded-lg shadow-md" />
+              ) : ticketError ? (
+                <p className="py-16 text-center text-sm text-red-500">{ticketError}</p>
+              ) : (
+                <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">Création du bon…</div>
               )}
-              <CardTitle className="text-lg">{settings.storeName || "Mon Magasin"}</CardTitle>
-              <p className="text-xs text-muted-foreground">Bienvenue chez {settings.storeName || "Mon Magasin"}</p>
-            </CardHeader>
-            <CardContent className="space-y-3 py-4">
-              <div className="text-center text-sm text-muted-foreground">
-                {new Date().toLocaleDateString("fr-FR")} -{" "}
-                {new Date().toLocaleTimeString("fr-FR")}
-              </div>
-              <div className="border-t pt-3 space-y-2">
-                {lastSale.items.map((item, i) => (
-                  <div key={i} className="flex justify-between text-sm">
-                    <span>
-                      {item.name} x{item.quantity}
-                    </span>
-                    <span className="font-medium">{fmtDZD(item.price * item.quantity)}</span>
-                  </div>
-                ))}
-              </div>
-              {lastSale.discount > 0 && (
-                <div className="flex justify-between text-sm text-green-500">
-                  <span>Réduction ({lastSale.discount}%)</span>
-                  <span>-{fmtDZD(lastSale.total * lastSale.discount / (100 - lastSale.discount) || 0)}</span>
-                </div>
-              )}
-              <div className="border-t pt-2 flex justify-between font-bold text-lg">
-                <span>Total</span>
-                <span className="text-primary">{fmtDZD(lastSale.total)}</span>
-              </div>
-              <div className="text-xs text-center text-muted-foreground">
-                Paiement par{" "}
-                {lastSale.paymentMethod === "cash"
-                  ? "Espèces"
-                  : lastSale.paymentMethod === "card"
-                  ? "Carte"
-                  : "Mobile"}
-              </div>
-            </CardContent>
-            <div className="p-4 border-t flex gap-2">
-              <Button variant="outline" onClick={printReceipt} className="flex-1 gap-1">
+            </div>
+            {ticketError && ticketUrl && <p className="px-3 pt-2 text-xs text-red-500">{ticketError}</p>}
+            <div className="grid grid-cols-2 gap-2 border-t p-3">
+              <Button onClick={() => downloadTicket("pdf")} disabled={!ticketUrl || !!ticketBusy} className="gap-1">
+                <FileText size={16} /> {ticketBusy === "pdf" ? "Création…" : "Télécharger PDF"}
+              </Button>
+              <Button variant="outline" onClick={() => downloadTicket("png")} disabled={!ticketUrl || !!ticketBusy} className="gap-1">
+                <ImageIcon size={16} /> {ticketBusy === "png" ? "Création…" : "Télécharger PNG"}
+              </Button>
+              <Button variant="outline" onClick={printReceipt} disabled={!ticketUrl} className="gap-1">
                 <Printer size={16} /> Imprimer
               </Button>
-              <Button onClick={() => setShowReceipt(false)} className="flex-1">
+              <Button variant="secondary" onClick={closeReceipt}>
                 Fermer
               </Button>
             </div>
