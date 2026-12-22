@@ -14,8 +14,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Inventory & ERP",
-  description: "Enterprise-grade offline-first desktop application",
+  title: "Inventra",
+  description: "Logiciel de gestion de stock",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon-192.png" },
+  appleWebApp: { capable: true, title: "Inventra", statusBarStyle: "default" },
 };
 
 export default function RootLayout({

@@ -71,7 +71,9 @@ export function checkForDataLoss(): { lost: boolean; hasBackup: boolean } {
   }
 }
 
-export type User = { id: string; username: string }
+export type Role = "proprietaire" | "gerant" | "vendeur"
+// id = identifiant du propriétaire des données (partagé avec son équipe) ; authId = identifiant du compte connecté
+export type User = { id: string; username: string; authId?: string; role?: Role; isAdmin?: boolean; expireLe?: string | null }
 
 export type Product = {
   _updatedAt?: number;
@@ -362,6 +364,24 @@ function loadCurrentUser(): User | null {
   } catch { return null }
 }
 
+type ProfilResult = { user: User } | { error: string; blocked: boolean }
+
+/** Lit le profil serveur : propriétaire des données, rôle, licence. */
+async function buildUser(authId: string, username: string): Promise<ProfilResult> {
+  if (!supabase) return { error: "Service non configuré", blocked: false }
+  try {
+    const { data, error } = await supabase.rpc("mon_profil")
+    if (error || !data) return { error: "Impossible de lire le profil. Réessayez.", blocked: false }
+    const p = data as { owner_id: string; role: Role; actif: boolean; expire_le: string | null; is_admin: boolean }
+    if (!p.actif) {
+      return { error: "Votre abonnement est expiré ou suspendu. Contactez l'administrateur.", blocked: true }
+    }
+    return { user: { id: p.owner_id, username, authId, role: p.role, isAdmin: p.is_admin, expireLe: p.expire_le } }
+  } catch {
+    return { error: "Serveur injoignable pour le moment. Réessayez dans quelques secondes.", blocked: false }
+  }
+}
+
 function saveCurrentUser(user: User | null) {
   if (user) saveToBoth("app_current_user", user)
   else removeFromBoth("app_current_user")
@@ -527,9 +547,13 @@ export const useAuth = create<AuthState>((set, get) => ({
       const { data: sessionData } = await supabase.auth.getSession()
       const authUser = sessionData.session?.user
       if (!authUser) return "Connexion impossible, réessayez."
-      const user: User = { id: authUser.id, username }
-      set({ user })
-      saveCurrentUser(user)
+      const built = await buildUser(authUser.id, username)
+      if ("error" in built) {
+        await supabase.auth.signOut()
+        return built.error
+      }
+      set({ user: built.user })
+      saveCurrentUser(built.user)
       startTokenRefresh()
       return true
     } catch {
@@ -553,7 +577,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       }
     }
     const { user } = get()
-    if (user) await localdbDelete(user.id)
+    if (user && (!user.role || user.role === "proprietaire")) await localdbDelete(user.id)
     removeFromBoth("app_current_user")
     set({ user: null, loading: false })
     return true
@@ -565,10 +589,21 @@ export const useAuth = create<AuthState>((set, get) => ({
         if (sessionData.session?.user) {
           const authUser = sessionData.session.user
           const username = authUser.email?.replace("@inventra.app", "") || "user"
-          set({ user: { id: authUser.id, username }, loading: false })
-          saveCurrentUser({ id: authUser.id, username })
-          startTokenRefresh()
-          return
+          const built = await buildUser(authUser.id, username)
+          if ("user" in built) {
+            set({ user: built.user, loading: false })
+            saveCurrentUser(built.user)
+            startTokenRefresh()
+            return
+          }
+          if (built.blocked) {
+            // Licence expirée ou suspendue : on coupe la session
+            await supabase.auth.signOut()
+            saveCurrentUser(null)
+            set({ user: null, loading: false })
+            return
+          }
+          // Erreur réseau : on retombe sur le dernier profil connu ci-dessous
         }
       } catch {}
     }

@@ -9,6 +9,8 @@ import { CameraScanner } from "@/components/camera-scanner"
 import { ScannerInput } from "@/components/scanner"
 import { parseScan, findProductByScan, playBeep } from "@/lib/scan"
 import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG } from "@/lib/ticket"
+import { printInvoice } from "@/lib/invoice"
+import { useLang } from "@/lib/i18n"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -578,6 +580,17 @@ export default function POSPage() {
               </Button>
               <Button variant="outline" onClick={printReceipt} disabled={!ticketUrl} className="gap-1">
                 <Printer size={16} /> Imprimer
+              </Button>
+              <Button variant="outline" className="gap-1" onClick={() => {
+                const d = new Date()
+                const p = (n: number) => String(n).padStart(2, "0")
+                printInvoice({
+                  numero: `F-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`,
+                  date: d, total: lastSale.total, paymentMethod: lastSale.paymentMethod,
+                  items: lastSale.items.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity })),
+                }, settings, useLang.getState().lang === "ar")
+              }}>
+                <Receipt size={16} /> Facture A4
               </Button>
               <Button variant="secondary" onClick={closeReceipt}>
                 Fermer
