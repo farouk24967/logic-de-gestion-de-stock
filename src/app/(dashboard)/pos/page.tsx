@@ -1,10 +1,14 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useRef, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer } from "lucide-react"
-import { useData, Product } from "@/lib/store"
+import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer, Camera, Ban, CheckCircle, HelpCircle, FileText, Image as ImageIcon } from "lucide-react"
+import { useData, useAuth, Product } from "@/lib/store"
+import { CameraScanner } from "@/components/camera-scanner"
+import { ScannerInput } from "@/components/scanner"
+import { parseScan, findProductByScan, playBeep } from "@/lib/scan"
+import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG } from "@/lib/ticket"
 import { printInvoice } from "@/lib/invoice"
 import { useLang } from "@/lib/i18n"
 
@@ -21,20 +25,73 @@ type CartItem = {
 
 type PaymentMethod = "cash" | "card" | "mobile"
 
+// Appelé uniquement au clic (validation de la vente), jamais pendant le rendu.
+const newSaleId = () => Date.now()
+
+type Feedback = {
+  /** ok : ajouté · unknown : code absent des produits · blocked : stock insuffisant */
+  kind: "ok" | "unknown" | "blocked"
+  text: string
+  id: number
+}
+
 export default function POSPage() {
   const { products, addSale, updateProductStock, customers, settings } = useData()
   const [cart, setCart] = useState<CartItem[]>([])
+  const cartRef = useRef<CartItem[]>([])
+  const feedbackSeq = useRef(0)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const [cameraOn, setCameraOn] = useState(false)
   const [search, setSearch] = useState("")
   const [discount, setDiscount] = useState(0)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash")
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | undefined>(undefined)
   const [showReceipt, setShowReceipt] = useState(false)
   const [lastSale, setLastSale] = useState<{
+    id: number
+    date: string
     items: CartItem[]
     total: number
     discount: number
     paymentMethod: string
+    customerName?: string
+    pointsEarned: number
   } | null>(null)
+  const { user } = useAuth()
+  const [ticketUrl, setTicketUrl] = useState("")
+  const [ticketBusy, setTicketBusy] = useState<"pdf" | "png" | null>(null)
+  const [ticketError, setTicketError] = useState("")
+
+  const ticketData = useMemo<TicketData | null>(() => {
+    if (!lastSale) return null
+    return {
+      id: lastSale.id,
+      date: lastSale.date,
+      storeName: settings.storeName || "Mon Magasin",
+      address: settings.address,
+      phone: settings.phone,
+      email: settings.email,
+      whatsapp: settings.whatsapp,
+      logo: settings.logo,
+      customerName: lastSale.customerName,
+      cashier: user?.username,
+      paymentMethod: lastSale.paymentMethod,
+      items: lastSale.items.map((i) => ({ name: i.name, quantity: i.quantity, price: i.price })),
+      discountPct: lastSale.discount,
+      total: lastSale.total,
+      pointsEarned: lastSale.pointsEarned,
+    }
+  }, [lastSale, settings, user])
+
+  // Aperçu : exactement l'image qui sera téléchargée.
+  useEffect(() => {
+    if (!showReceipt || !ticketData) return
+    let cancelled = false
+    ticketToDataUrl(ticketData)
+      .then((url) => { if (!cancelled) setTicketUrl(url) })
+      .catch(() => { if (!cancelled) setTicketError("Impossible de générer l'aperçu du bon.") })
+    return () => { cancelled = true }
+  }, [showReceipt, ticketData])
 
   const filtered = products.filter(
     (p) =>
@@ -42,35 +99,77 @@ export default function POSPage() {
       p.sku.toLowerCase().includes(search.toLowerCase())
   )
 
-  const addToCart = (product: Product) => {
-    setCart((prev) => {
-      const existing = prev.find((i) => i.id === product.id)
-      if (existing) {
-        return prev.map((i) =>
-          i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
-        )
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          name: product.name,
-          price: product.selling_price,
-          quantity: 1,
-        },
-      ]
-    })
+  useEffect(() => {
+    if (!feedback) return
+    const t = setTimeout(() => setFeedback(null), feedback.kind === "ok" ? 2500 : 6000)
+    return () => clearTimeout(t)
+  }, [feedback])
+
+  // Le panier est aussi tenu dans une ref : deux scans rapprochés lisent toujours la quantité à jour.
+  const updateCart = (next: CartItem[]) => {
+    cartRef.current = next
+    setCart(next)
+  }
+
+  const notify = (kind: Feedback["kind"], text: string) => {
+    setFeedback({ kind, text, id: ++feedbackSeq.current })
+    playBeep(kind === "ok" ? "ok" : "error")
+  }
+
+  // Stock réel de chaque produit (source de vérité pour bloquer les ajouts).
+  const stockById = useMemo(() => new Map(products.map((p) => [p.id, p.stock])), [products])
+
+  /** Ajoute 1 unité. Refuse (et renvoie false) si le stock est épuisé ou serait dépassé. */
+  const addToCart = (product: Product, announce = false): boolean => {
+    const fresh = useData.getState().products.find((p) => p.id === product.id) ?? product
+    const current = cartRef.current.find((i) => i.id === fresh.id)
+    const inCart = current?.quantity ?? 0
+
+    if (fresh.stock <= 0) {
+      notify("blocked", `Rupture de stock : « ${fresh.name} ». Ajout interdit.`)
+      return false
+    }
+    if (inCart + 1 > fresh.stock) {
+      notify("blocked", `Stock insuffisant pour « ${fresh.name} » : ${fresh.stock} disponible(s), ${inCart} déjà au panier. Ajout interdit.`)
+      return false
+    }
+
+    updateCart(
+      current
+        ? cartRef.current.map((i) => (i.id === fresh.id ? { ...i, quantity: i.quantity + 1 } : i))
+        : [...cartRef.current, { id: fresh.id, name: fresh.name, price: fresh.selling_price, quantity: 1 }]
+    )
+    if (announce) notify("ok", `« ${fresh.name} » ajouté (${inCart + 1}/${fresh.stock})`)
+    return true
+  }
+
+  const handleScan = (code: string) => {
+    const scan = parseScan(code)
+    if (!scan.raw) return
+    const product = findProductByScan(useData.getState().products, scan)
+    if (!product) {
+      notify("unknown", `Produit inconnu (${scan.barcode || scan.raw}) : non ajouté au panier.`)
+      return
+    }
+    addToCart(product, true)
   }
 
   const updateQty = (id: number, delta: number) => {
-    setCart((prev) =>
-      prev.map((i) =>
-        i.id === id ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i
-      )
-    )
+    const item = cartRef.current.find((i) => i.id === id)
+    if (!item) return
+    if (delta > 0) {
+      const stock = useData.getState().products.find((p) => p.id === id)?.stock ?? 0
+      if (item.quantity + delta > stock) {
+        notify("blocked", `Stock maximum atteint pour « ${item.name} » (${stock}). Ajout interdit.`)
+        return
+      }
+    }
+    updateCart(cartRef.current.map((i) => (i.id === id ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i)))
   }
 
-  const removeItem = (id: number) => setCart((prev) => prev.filter((i) => i.id !== id))
+  const removeItem = (id: number) => updateCart(cartRef.current.filter((i) => i.id !== id))
+
+  const overStockItems = cart.filter((i) => i.quantity > (stockById.get(i.id) ?? 0))
 
   const subtotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
   const discountAmount = subtotal * (discount / 100)
@@ -79,8 +178,16 @@ export default function POSPage() {
   const completeSale = () => {
     if (cart.length === 0) return
 
+    // Dernier contrôle avec le stock du moment (il a pu changer depuis l'ajout au panier).
+    const stockNow = useData.getState().products
+    const problem = cart.find((i) => i.quantity > (stockNow.find((p) => p.id === i.id)?.stock ?? 0))
+    if (problem) {
+      notify("blocked", `Stock insuffisant pour « ${problem.name} ». Vente bloquée : corrigez le panier.`)
+      return
+    }
+
     const sale = {
-      id: Date.now(),
+      id: newSaleId(),
       items: cart.map((i) => ({
         productId: i.id,
         name: i.name,
@@ -114,78 +221,56 @@ export default function POSPage() {
       }
     }
 
-    setLastSale({ items: [...cart], total, discount, paymentMethod })
+    const soldCustomer = selectedCustomerId ? customers.find((c) => c.id === selectedCustomerId) : undefined
+    setTicketUrl("")
+    setTicketError("")
+    setLastSale({
+      id: sale.id,
+      date: sale.date,
+      items: [...cart],
+      total,
+      discount,
+      paymentMethod,
+      customerName: soldCustomer?.name,
+      pointsEarned: soldCustomer ? Math.floor(total / 100) : 0,
+    })
     setShowReceipt(true)
-    setCart([])
+    updateCart([])
     setDiscount(0)
     setSelectedCustomerId(undefined)
   }
 
-  const printReceipt = () => {
-    if (!lastSale) return
-    const w = window.open("", "_blank")
-    if (!w) return
-    const storeName = settings.storeName || "Mon Magasin"
-    const logo = settings.logo
-    const date = new Date().toLocaleDateString("fr-FR")
-    const time = new Date().toLocaleTimeString("fr-FR")
-    const payLabel = lastSale.paymentMethod === "cash" ? "Espèces"
-      : lastSale.paymentMethod === "card" ? "Carte" : "Mobile"
+  const closeReceipt = () => {
+    setShowReceipt(false)
+    setTicketUrl("")
+    setTicketError("")
+  }
 
-    w.document.write(`<!DOCTYPE html><html><head><title>Reçu - ${storeName}</title>
-      <style>
-        @page { margin: 5mm; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; color: #000; display: flex; justify-content: center; }
-        .receipt { width: 80mm; padding: 10px; }
-        .header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed #000; }
-        .header img { max-width: 60px; max-height: 60px; margin-bottom: 6px; }
-        .header h2 { font-size: 16px; font-weight: bold; text-transform: uppercase; }
-        .header .welcome { font-size: 11px; margin-top: 4px; color: #444; }
-        .header .info { font-size: 10px; color: #666; margin-top: 4px; }
-        .items { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        .items th { text-align: left; font-size: 10px; border-bottom: 1px solid #000; padding: 4px 0; }
-        .items td { padding: 3px 0; font-size: 11px; }
-        .items .qty { text-align: center; }
-        .items .price { text-align: right; }
-        .total { border-top: 1px dashed #000; padding-top: 6px; margin-top: 4px; }
-        .total-row { display: flex; justify-content: space-between; font-size: 13px; }
-        .total-row.grand { font-size: 16px; font-weight: bold; margin-top: 4px; }
-        .footer { text-align: center; margin-top: 12px; padding-top: 8px; border-top: 1px dashed #000; font-size: 10px; color: #666; }
-      </style></head><body>
-      <div class="receipt">
-        <div class="header">
-          ${logo ? `<img src="${logo}" alt="Logo" />` : ""}
-          <h2>${storeName}</h2>
-          <div class="welcome">Bienvenue chez ${storeName}</div>
-          <div class="info">${date} &nbsp; ${time}</div>
-          ${settings.address ? `<div class="info">${settings.address}</div>` : ""}
-          ${settings.phone ? `<div class="info">Tél: ${settings.phone}</div>` : ""}
-        </div>
-        <table class="items">
-          <thead><tr><th>Article</th><th class="qty">Qté</th><th class="price">Prix</th></tr></thead>
-          <tbody>
-            ${lastSale.items.map((item) => `
-              <tr>
-                <td>${item.name}</td>
-                <td class="qty">${item.quantity}</td>
-                <td class="price">${fmtDZD(item.price * item.quantity)}</td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-        <div class="total">
-          <div class="total-row"><span>Sous-total</span><span>${fmtDZD(lastSale.items.reduce((s, i) => s + i.price * i.quantity, 0))}</span></div>
-          ${lastSale.discount > 0 ? `<div class="total-row" style="color:#16a34a"><span>Réduction (${lastSale.discount}%)</span><span>-${fmtDZD(lastSale.total * lastSale.discount / (100 - lastSale.discount))}</span></div>` : ""}
-          <div class="total-row grand"><span>Total</span><span>${fmtDZD(lastSale.total)}</span></div>
-        </div>
-        <div class="footer">
-          <p>Paiement par ${payLabel}</p>
-          <p style="margin-top:4px">Merci de votre visite !</p>
-        </div>
-      </div>
-      <script>window.onload=()=>{window.print()}<\/script>
-    </body></html>`)
+  const downloadTicket = async (kind: "pdf" | "png") => {
+    if (!ticketData || ticketBusy) return
+    setTicketBusy(kind)
+    setTicketError("")
+    try {
+      if (kind === "pdf") await downloadTicketPDF(ticketData)
+      else await downloadTicketPNG(ticketData)
+    } catch {
+      setTicketError("Le téléchargement a échoué. Réessayez.")
+    } finally {
+      setTicketBusy(null)
+    }
+  }
+
+  // Impression : on imprime l'image du bon (aucun texte n'est injecté dans du HTML).
+  const printReceipt = () => {
+    if (!ticketUrl) return
+    const w = window.open("", "_blank")
+    if (!w) {
+      setTicketError("Autorisez les fenêtres pop-up pour imprimer.")
+      return
+    }
+    w.document.write(
+      `<!DOCTYPE html><html><head><title>Bon de caisse</title><style>@page{size:80mm auto;margin:0}html,body{margin:0}img{display:block;width:80mm;max-width:100%}</style></head><body><img src="${ticketUrl}" onload="window.print()"></body></html>`
+    )
     w.document.close()
   }
 
@@ -222,6 +307,40 @@ export default function POSPage() {
           />
         </div>
 
+        <div className="flex gap-2">
+          <div className="flex-1">
+            <ScannerInput onScan={handleScan} placeholder="Scanner un code-barres / QR (douchette ou saisie + Entrée)..." />
+          </div>
+          <Button variant={cameraOn ? "default" : "outline"} onClick={() => setCameraOn((v) => !v)} className="gap-2 h-10 rounded-xl">
+            <Camera className="h-4 w-4" />{cameraOn ? "Fermer" : "Caméra"}
+          </Button>
+        </div>
+
+        {cameraOn && <CameraScanner continuous onScan={handleScan} onClose={() => setCameraOn(false)} className="w-full max-w-md" />}
+
+        {feedback && (
+          <div
+            role="alert"
+            onClick={() => setFeedback(null)}
+            className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium cursor-pointer ${
+              feedback.kind === "ok"
+                ? "border-green-500/50 bg-green-500/10 text-green-600"
+                : feedback.kind === "unknown"
+                ? "border-amber-500/50 bg-amber-500/10 text-amber-600"
+                : "border-red-500/60 bg-red-500/10 text-red-600"
+            }`}
+          >
+            {feedback.kind === "ok" && <CheckCircle className="h-5 w-5 shrink-0" />}
+            {feedback.kind === "unknown" && <HelpCircle className="h-5 w-5 shrink-0" />}
+            {feedback.kind === "blocked" && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-red-600 px-2 py-1 text-xs font-bold text-white">
+                <Ban className="h-3.5 w-3.5" />INTERDIT
+              </span>
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
         {products.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
             <p className="text-sm">Aucun produit disponible. Ajoutez des produits d&apos;abord.</p>
@@ -230,14 +349,15 @@ export default function POSPage() {
           <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 overflow-y-auto pb-2">
             {filtered.map((product) => {
               const outOfStock = product.stock <= 0
+              const atMax = !outOfStock && (cart.find((i) => i.id === product.id)?.quantity ?? 0) >= product.stock
               return (
                 <button
                   key={product.id}
                   onClick={() => !outOfStock && addToCart(product)}
                   disabled={outOfStock}
-                  className={`text-left p-4 rounded-xl border bg-card/50 hover:bg-primary/5 hover:border-primary/40 transition-all group active:scale-95 ${
-                    outOfStock ? "opacity-40 cursor-not-allowed" : ""
-                  }`}
+                  className={`text-left p-4 rounded-xl border bg-card/50 transition-all group active:scale-95 ${
+                    atMax ? "border-red-500/60 bg-red-500/5 cursor-not-allowed" : "hover:bg-primary/5 hover:border-primary/40"
+                  } ${outOfStock ? "opacity-40 cursor-not-allowed" : ""}`}
                 >
                   <div className="h-16 w-full rounded-lg bg-muted/50 flex items-center justify-center mb-3">
                     <Tag className="h-7 w-7 text-muted-foreground group-hover:text-primary transition-colors" />
@@ -246,14 +366,17 @@ export default function POSPage() {
                   <p className="text-xs text-muted-foreground mt-0.5">{product.sku}</p>
                   <div className="flex items-center justify-between mt-2">
                     <span className="text-primary font-bold text-sm">{fmtDZD(product.selling_price)}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                      outOfStock
+                    <span className={`text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                      atMax
+                        ? "bg-red-600 text-white font-bold"
+                        : outOfStock
                         ? "bg-red-500/10 text-red-500"
                         : product.stock <= product.min_stock
                         ? "bg-amber-500/10 text-amber-500"
                         : "bg-primary/10 text-primary"
                     }`}>
-                      {outOfStock ? "Rupture" : `${product.stock} en stock`}
+                      {atMax && <Ban className="h-3 w-3" />}
+                      {atMax ? "Stock max" : outOfStock ? "Rupture" : `${product.stock} en stock`}
                     </span>
                   </div>
                 </button>
@@ -286,41 +409,64 @@ export default function POSPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                {cart.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-2 p-2.5 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{item.name}</p>
-                      <p className="text-xs text-muted-foreground">{fmtDZD(item.price)} l&apos;unité</p>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => updateQty(item.id, -1)}
-                        className="h-6 w-6 rounded flex items-center justify-center bg-muted hover:bg-primary/20 transition-colors"
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
-                      <button
-                        onClick={() => updateQty(item.id, 1)}
-                        className="h-6 w-6 rounded flex items-center justify-center bg-muted hover:bg-primary/20 transition-colors"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <span className="text-sm font-bold w-20 text-right">
-                      {fmtDZD(item.price * item.quantity)}
-                    </span>
-                    <button
-                      onClick={() => removeItem(item.id)}
-                      className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                {cart.map((item) => {
+                  const max = stockById.get(item.id) ?? 0
+                  const atMax = item.quantity >= max
+                  const over = item.quantity > max
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center gap-2 p-2.5 rounded-lg transition-colors ${
+                        over ? "bg-red-500/10 ring-1 ring-red-500/50" : "bg-muted/30 hover:bg-muted/50"
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">{item.name}</p>
+                        <p className="text-xs text-muted-foreground">{fmtDZD(item.price)} l&apos;unité</p>
+                        {atMax && (
+                          <p className="text-xs font-semibold text-red-500">
+                            {over ? `Dépasse le stock (${max})` : `Stock max atteint (${max})`}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => updateQty(item.id, -1)}
+                          className="h-6 w-6 rounded flex items-center justify-center bg-muted hover:bg-primary/20 transition-colors"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
+                        {atMax ? (
+                          <button
+                            onClick={() => updateQty(item.id, 1)}
+                            aria-label="Stock maximum atteint, ajout interdit"
+                            title="Stock maximum atteint : ajout interdit"
+                            className="h-6 w-6 rounded flex items-center justify-center bg-red-600 text-white cursor-not-allowed"
+                          >
+                            <Ban className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => updateQty(item.id, 1)}
+                            className="h-6 w-6 rounded flex items-center justify-center bg-muted hover:bg-primary/20 transition-colors"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <span className="text-sm font-bold w-20 text-right">
+                        {fmtDZD(item.price * item.quantity)}
+                      </span>
+                      <button
+                        onClick={() => removeItem(item.id)}
+                        className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </CardContent>
@@ -394,65 +540,48 @@ export default function POSPage() {
 
             <Button
               onClick={completeSale}
-              disabled={cart.length === 0}
-              className="w-full h-12 text-base font-bold bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white border-0 rounded-xl shadow-lg shadow-green-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+              disabled={cart.length === 0 || overStockItems.length > 0}
+              className={`w-full h-12 text-base font-bold text-white border-0 rounded-xl shadow-lg disabled:cursor-not-allowed ${
+                overStockItems.length > 0
+                  ? "bg-red-600 shadow-red-500/20 disabled:opacity-100"
+                  : "bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 shadow-green-500/20 disabled:opacity-40"
+              }`}
             >
-              <Receipt className="h-5 w-5 mr-2" />
-              Finaliser la Vente
+              {overStockItems.length > 0 ? (
+                <><Ban className="h-5 w-5 mr-2" />Stock insuffisant : corrigez le panier</>
+              ) : (
+                <><Receipt className="h-5 w-5 mr-2" />Finaliser la Vente</>
+              )}
             </Button>
           </div>
         </Card>
       </div>
 
       {showReceipt && lastSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <Card className="w-96 bg-card shadow-2xl">
-            <CardHeader className="text-center border-b space-y-2">
-              {settings.logo && (
-                <img src={settings.logo} alt="Logo" className="h-14 w-14 mx-auto rounded-full object-cover border" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <Card className="flex max-h-[92vh] w-full max-w-sm flex-col overflow-hidden bg-card shadow-2xl">
+            <div className="flex-1 overflow-y-auto bg-muted/40 p-3">
+              {ticketUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={ticketUrl} alt="Aperçu du bon de caisse" className="mx-auto w-full max-w-[320px] rounded-lg shadow-md" />
+              ) : ticketError ? (
+                <p className="py-16 text-center text-sm text-red-500">{ticketError}</p>
+              ) : (
+                <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">Création du bon…</div>
               )}
-              <CardTitle className="text-lg">{settings.storeName || "Mon Magasin"}</CardTitle>
-              <p className="text-xs text-muted-foreground">Bienvenue chez {settings.storeName || "Mon Magasin"}</p>
-            </CardHeader>
-            <CardContent className="space-y-3 py-4">
-              <div className="text-center text-sm text-muted-foreground">
-                {new Date().toLocaleDateString("fr-FR")} -{" "}
-                {new Date().toLocaleTimeString("fr-FR")}
-              </div>
-              <div className="border-t pt-3 space-y-2">
-                {lastSale.items.map((item, i) => (
-                  <div key={i} className="flex justify-between text-sm">
-                    <span>
-                      {item.name} x{item.quantity}
-                    </span>
-                    <span className="font-medium">{fmtDZD(item.price * item.quantity)}</span>
-                  </div>
-                ))}
-              </div>
-              {lastSale.discount > 0 && (
-                <div className="flex justify-between text-sm text-green-500">
-                  <span>Réduction ({lastSale.discount}%)</span>
-                  <span>-{fmtDZD(lastSale.total * lastSale.discount / (100 - lastSale.discount) || 0)}</span>
-                </div>
-              )}
-              <div className="border-t pt-2 flex justify-between font-bold text-lg">
-                <span>Total</span>
-                <span className="text-primary">{fmtDZD(lastSale.total)}</span>
-              </div>
-              <div className="text-xs text-center text-muted-foreground">
-                Paiement par{" "}
-                {lastSale.paymentMethod === "cash"
-                  ? "Espèces"
-                  : lastSale.paymentMethod === "card"
-                  ? "Carte"
-                  : "Mobile"}
-              </div>
-            </CardContent>
-            <div className="p-4 border-t flex gap-2">
-              <Button variant="outline" onClick={printReceipt} className="flex-1 gap-1">
+            </div>
+            {ticketError && ticketUrl && <p className="px-3 pt-2 text-xs text-red-500">{ticketError}</p>}
+            <div className="grid grid-cols-2 gap-2 border-t p-3">
+              <Button onClick={() => downloadTicket("pdf")} disabled={!ticketUrl || !!ticketBusy} className="gap-1">
+                <FileText size={16} /> {ticketBusy === "pdf" ? "Création…" : "Télécharger PDF"}
+              </Button>
+              <Button variant="outline" onClick={() => downloadTicket("png")} disabled={!ticketUrl || !!ticketBusy} className="gap-1">
+                <ImageIcon size={16} /> {ticketBusy === "png" ? "Création…" : "Télécharger PNG"}
+              </Button>
+              <Button variant="outline" onClick={printReceipt} disabled={!ticketUrl} className="gap-1">
                 <Printer size={16} /> Imprimer
               </Button>
-              <Button variant="outline" className="flex-1 gap-1" onClick={() => {
+              <Button variant="outline" className="gap-1" onClick={() => {
                 const d = new Date()
                 const p = (n: number) => String(n).padStart(2, "0")
                 printInvoice({
@@ -463,7 +592,7 @@ export default function POSPage() {
               }}>
                 <Receipt size={16} /> Facture A4
               </Button>
-              <Button onClick={() => setShowReceipt(false)} className="flex-1">
+              <Button variant="secondary" onClick={closeReceipt}>
                 Fermer
               </Button>
             </div>

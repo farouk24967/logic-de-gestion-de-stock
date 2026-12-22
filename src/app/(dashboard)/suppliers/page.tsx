@@ -15,6 +15,7 @@ const emptySupplier = () => ({
   email: "",
   phone: "",
   address: "",
+  notes: "",
 })
 
 export default function SuppliersPage() {
