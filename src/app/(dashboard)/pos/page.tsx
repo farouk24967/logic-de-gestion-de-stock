@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer } from "lucide-react"
 import { useData, Product } from "@/lib/store"
+import { printInvoice } from "@/lib/invoice"
+import { useLang } from "@/lib/i18n"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -449,6 +451,17 @@ export default function POSPage() {
             <div className="p-4 border-t flex gap-2">
               <Button variant="outline" onClick={printReceipt} className="flex-1 gap-1">
                 <Printer size={16} /> Imprimer
+              </Button>
+              <Button variant="outline" className="flex-1 gap-1" onClick={() => {
+                const d = new Date()
+                const p = (n: number) => String(n).padStart(2, "0")
+                printInvoice({
+                  numero: `F-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`,
+                  date: d, total: lastSale.total, paymentMethod: lastSale.paymentMethod,
+                  items: lastSale.items.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity })),
+                }, settings, useLang.getState().lang === "ar")
+              }}>
+                <Receipt size={16} /> Facture A4
               </Button>
               <Button onClick={() => setShowReceipt(false)} className="flex-1">
                 Fermer

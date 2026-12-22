@@ -68,6 +68,9 @@ export async function saveUserDataToSupabase(
       { user_id: userId, data, updated_at: new Date().toISOString() },
       { onConflict: "user_id" }
     )
+    if (error && /QUOTA_DEPASSE/.test(error.message || "") && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("inventra-quota-exceeded", { detail: error.message }))
+    }
     return !error
   } catch {
     return false
