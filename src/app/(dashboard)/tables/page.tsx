@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth, useData, Table } from "@/lib/store"
-import { Plus, Edit3, Trash2, Sofa, Users, Circle } from "lucide-react"
+import { Plus, Edit3, Trash2, Sofa, Users } from "lucide-react"
 
 const STATUS_COLORS: Record<string, string> = { free: "bg-green-500", occupied: "bg-red-500", reserved: "bg-amber-500" }
 const STATUS_LABELS: Record<string, string> = { free: "Libre", occupied: "Occupée", reserved: "Réservée" }

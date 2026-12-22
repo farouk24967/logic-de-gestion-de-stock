@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { isSupabaseConfigured, supabase } from "@/lib/supabase"
+import { isSupabaseConfigured } from "@/lib/supabase"
 import { Cloud, CloudOff, Loader2 } from "lucide-react"
 
 export function SyncStatusIndicator() {

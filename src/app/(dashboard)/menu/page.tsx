@@ -5,7 +5,10 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth, useData, MenuItem } from "@/lib/store"
-import { Plus, Edit3, Trash2, UtensilsCrossed, CircleDot } from "lucide-react"
+import { Plus, Edit3, Trash2, UtensilsCrossed, X } from "lucide-react"
+
+type Ingredient = MenuItem["ingredients"][number]
+const UNITS = ["g", "kg", "ml", "l", "pcs"]
 
 export default function MenuPage() {
   const { user } = useAuth()
@@ -21,17 +24,34 @@ export default function MenuPage() {
   }
 
   const openEdit = (m: MenuItem) => {
-    setEditing({ ...m })
+    setEditing({ ...m, ingredients: m.ingredients.map((i) => ({ ...i })) })
     setShowForm(true)
   }
 
   const save = () => {
     if (!editing?.name.trim() || editing.price <= 0) return
-    const exists = menuItems.find((m) => m.id === editing.id)
-    if (exists) updateMenuItem(editing)
-    else addMenuItem(editing)
+    // On ne garde que les ingrédients complets (produit choisi, quantité positive).
+    const cleaned: MenuItem = { ...editing, ingredients: editing.ingredients.filter((i) => i.productId && i.quantity > 0) }
+    const exists = menuItems.find((m) => m.id === cleaned.id)
+    if (exists) updateMenuItem(cleaned)
+    else addMenuItem(cleaned)
     setShowForm(false)
     setEditing(null)
+  }
+
+  // Coût de revient = somme (prix d'achat du produit × quantité) des ingrédients liés au stock.
+  const costOf = (ings: Ingredient[]) =>
+    Math.round(ings.reduce((sum, i) => sum + (products.find((p) => p.id === i.productId)?.cost_price ?? 0) * i.quantity, 0))
+
+  const setIngredients = (ingredients: Ingredient[]) => {
+    if (!editing) return
+    const linked = ingredients.some((i) => i.productId)
+    setEditing({ ...editing, ingredients, cost: linked ? costOf(ingredients) : editing.cost })
+  }
+
+  const updateIngredient = (idx: number, patch: Partial<Ingredient>) => {
+    if (!editing) return
+    setIngredients(editing.ingredients.map((x, i) => (i === idx ? { ...x, ...patch } : x)))
   }
 
   return (
@@ -67,7 +87,7 @@ export default function MenuPage() {
                 </div>
                 <div className="flex gap-1">
                   <Button variant="ghost" size="icon-sm" onClick={() => openEdit(item)}><Edit3 size={14} /></Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => deleteMenuItem(item.id)}><Trash2 size={14} /></Button>
+                  <Button variant="ghost" size="icon-sm" onClick={() => { if (confirm(`Supprimer le plat « ${item.name} » ?`)) deleteMenuItem(item.id) }}><Trash2 size={14} /></Button>
                 </div>
               </CardHeader>
               <CardContent>
@@ -130,8 +150,54 @@ export default function MenuPage() {
                   <label htmlFor="avail" className="text-sm">Disponible</label>
                 </div>
               </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">Ingrédients</label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1"
+                    disabled={products.length === 0}
+                    onClick={() => setIngredients([...editing.ingredients, { productId: 0, name: "", quantity: 1, unit: "g" }])}
+                  >
+                    <Plus size={14} />Ingrédient
+                  </Button>
+                </div>
+                {products.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Ajoutez d&apos;abord des produits au stock pour les utiliser comme ingrédients.</p>
+                )}
+                {editing.ingredients.map((ing, idx) => (
+                  <div key={idx} className="grid grid-cols-[1fr_70px_72px_auto] items-center gap-2">
+                    <select
+                      value={ing.productId}
+                      onChange={(e) => {
+                        const p = products.find((x) => x.id === Number(e.target.value))
+                        updateIngredient(idx, { productId: p?.id ?? 0, name: p?.name ?? "" })
+                      }}
+                      className="h-9 rounded-md border bg-background/50 px-3 text-sm"
+                    >
+                      <option value={0}>— Produit —</option>
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <Input type="number" min={0} step="any" value={ing.quantity} title="Quantité"
+                      onChange={(e) => updateIngredient(idx, { quantity: Math.max(0, Number(e.target.value) || 0) })} />
+                    <select value={ing.unit} onChange={(e) => updateIngredient(idx, { unit: e.target.value })}
+                      className="h-9 rounded-md border bg-background/50 px-2 text-sm" title="Unité">
+                      {(UNITS.includes(ing.unit) ? UNITS : [ing.unit, ...UNITS]).map((u) => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Retirer l'ingrédient"
+                      onClick={() => setIngredients(editing.ingredients.filter((_, i) => i !== idx))}><X size={14} /></Button>
+                  </div>
+                ))}
+                {editing.ingredients.some((i) => i.productId) && (
+                  <p className="text-xs text-muted-foreground">
+                    Coût de revient calculé depuis le prix d&apos;achat des produits : {editing.cost.toLocaleString()} DA. Vous pouvez le corriger ci-dessus.
+                  </p>
+                )}
+              </div>
               <div className="flex gap-3 pt-2">
-                <Button onClick={save}>Enregistrer</Button>
+                <Button onClick={save} disabled={!editing.name.trim() || editing.price <= 0}>Enregistrer</Button>
                 <Button variant="outline" onClick={() => setShowForm(false)}>Annuler</Button>
               </div>
             </CardContent>

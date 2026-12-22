@@ -79,7 +79,7 @@ export default function PharmaDashboard() {
     <div className="space-y-6">
       <div>
         <h2 className="text-3xl font-bold tracking-tight">Tableau de bord Pharmacie</h2>
-        <p className="text-muted-foreground mt-1">Vue d'ensemble de votre stock de médicaments et des ventes.</p>
+        <p className="text-muted-foreground mt-1">Vue d&apos;ensemble de votre stock de médicaments et des ventes.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">

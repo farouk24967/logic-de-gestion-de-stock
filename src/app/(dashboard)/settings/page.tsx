@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth, useData, StoreSettings } from "@/lib/store"
-import { Package, User, Camera, Globe, Mail, Phone, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
+import { Package, User, Camera, Globe, Mail, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
 
 export default function SettingsPage() {
   const { user, logout, deleteAccount } = useAuth()
@@ -163,7 +163,7 @@ export default function SettingsPage() {
         {/* Business Type */}
         <Card className="bg-card/50">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Type d'activité</CardTitle>
+            <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Type d&apos;activité</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground mb-4">Sélectionnez votre type de commerce pour adapter les fonctionnalités.</p>

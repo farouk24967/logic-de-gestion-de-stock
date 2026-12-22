@@ -60,7 +60,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const renderNav = () => (
     <>
         <nav className="flex-1 px-4 space-y-1 overflow-y-auto pb-4">
-          <p className="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Vue d'ensemble</p>
+          <p className="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Vue d&apos;ensemble</p>
           <NavItem href="/" icon={<LayoutDashboard size={20} />} label="Tableau de Bord" active={pathname === "/"} />
           <NavItem href="/ai" icon={<Sparkles size={20} />} label="Assistant IA" active={pathname === "/ai"} />
           <NavItem href="/scan" icon={<Barcode size={20} />} label="Scan" active={pathname === "/scan"} />

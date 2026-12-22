@@ -2,14 +2,14 @@
 
 import { useState, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { useData, Product, Category } from "@/lib/store"
+import { useData, Product } from "@/lib/store"
 import { generateProductQRDataUrl } from "@/lib/utils"
 import { CameraScanner } from "@/components/camera-scanner"
 import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
-import { Plus, Search, Filter, Edit3, Trash2, Package, Image, Copy, Upload, Download, Tag, X, Camera, QrCode, Printer, Download as DownloadIcon } from "lucide-react"
+import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon } from "lucide-react"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -447,7 +447,7 @@ export default function ProductsPage() {
                     </select>
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Prix d'achat (DA)</label>
+                    <label className="text-sm font-medium">Prix d&apos;achat (DA)</label>
                     <Input type="number" min={0} value={editing.cost_price || ""} onChange={(e) => setEditing({ ...editing, cost_price: +e.target.value })} />
                     {editing.cost_price > 0 && editing.selling_price > 0 && (
                       <p className="text-xs text-green-500">Marge: {Math.round((1 - editing.cost_price / editing.selling_price) * 100)}%</p>

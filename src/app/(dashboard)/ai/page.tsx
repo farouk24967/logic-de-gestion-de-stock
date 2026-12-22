@@ -135,7 +135,7 @@ export default function AIPage() {
             Assistant IA
           </h2>
           <p className="text-muted-foreground mt-1">
-            Analysez, gérez et optimisez votre commerce avec l'intelligence artificielle.
+            Analysez, gérez et optimisez votre commerce avec l&apos;intelligence artificielle.
           </p>
         </div>
       </div>

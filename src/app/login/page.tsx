@@ -58,7 +58,7 @@ export default function LoginPage() {
         <div className="rounded-xl border bg-card p-6 shadow-sm">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Nom d'utilisateur</label>
+              <label className="text-sm font-medium">Nom d&apos;utilisateur</label>
               <Input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}

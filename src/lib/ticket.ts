@@ -625,3 +625,10 @@ export async function downloadTicketPDF(d: TicketData): Promise<void> {
   pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, pageW, pageH, undefined, "FAST")
   saveBlob(pdf.output("blob"), ticketFileName(d, "pdf"))
 }
+
+/** Lit le contenu du QR d'un bon (voir `renderTicketCanvas`). Renvoie null si ce n'est pas un bon. */
+export function parseTicketQR(code: string): { no: string; date: string; summary: string; total: string; store: string } | null {
+  const parts = code.trim().split("|")
+  if (parts.length < 6 || parts[0] !== "INVENTRA-BON" || !/^\d{1,6}$/.test(parts[1])) return null
+  return { no: parts[1], date: parts[2], summary: parts[3], total: parts[4], store: parts.slice(5).join("|") }
+}

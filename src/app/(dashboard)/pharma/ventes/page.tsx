@@ -5,8 +5,8 @@ import { useData, PharmaStock } from "@/lib/store"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
-import { Search, Plus, FileText, ShoppingCart, Trash2, Calendar } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Search, FileText, ShoppingCart, Trash2, Calendar } from "lucide-react"
 
 export default function PharmaVentesPage() {
   const { pharmaStock, pharmaVentes, addPharmaVente, updatePharmaStockQuantite } = useData()
@@ -110,7 +110,7 @@ export default function PharmaVentesPage() {
         <Card className="bg-card/50">
           <CardContent className="p-6 flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-muted-foreground">Chiffre d'Affaires</p>
+              <p className="text-sm font-medium text-muted-foreground">Chiffre d&apos;Affaires</p>
               <h3 className="text-2xl font-bold text-green-500">
                 {pharmaVentes.reduce((acc, v) => acc + v.total, 0).toLocaleString("fr-FR")} DA
               </h3>
