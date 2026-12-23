@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { useData, PharmaStock } from "@/lib/store"
 import { loadMedicaments, searchMedicaments, MedicamentRef } from "@/lib/medicaments"
 import { Card, CardContent } from "@/components/ui/card"
@@ -23,7 +23,6 @@ export default function PharmaStockPage() {
   
   // Add form state
   const [searchRefQuery, setSearchRefQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<MedicamentRef[]>([])
   const [selectedMed, setSelectedMed] = useState<MedicamentRef | null>(null)
   const [newStock, setNewStock] = useState<Partial<PharmaStock>>({
     numLot: "", dateExpiration: "", quantite: 0, prixAchat: 0, prixVente: 0, emplacement: "", seuilAlerte: 10
@@ -40,13 +39,10 @@ export default function PharmaStockPage() {
     })
   }, [])
 
-  useEffect(() => {
-    if (searchRefQuery.length >= 2) {
-      setSearchResults(searchMedicaments(searchRefQuery, medicamentsRef, 5))
-    } else {
-      setSearchResults([])
-    }
-  }, [searchRefQuery, medicamentsRef])
+  const searchResults = useMemo(
+    () => (searchRefQuery.length >= 2 ? searchMedicaments(searchRefQuery, medicamentsRef, 5) : []),
+    [searchRefQuery, medicamentsRef]
+  )
 
   const filteredStock = pharmaStock.filter(item => 
     item.nomMarque.toLowerCase().includes(searchTerm.toLowerCase()) ||
