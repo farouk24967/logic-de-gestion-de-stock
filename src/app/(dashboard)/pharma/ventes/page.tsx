@@ -5,11 +5,16 @@ import { useData, PharmaStock } from "@/lib/store"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
-import { Search, FileText, ShoppingCart, Trash2, Calendar } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
+import { downloadCSV, stamp } from "@/lib/export"
+import { printInvoice } from "@/lib/invoice"
+import { useT, useLang } from "@/lib/i18n"
+import { Search, Plus, FileText, ShoppingCart, Trash2, Calendar } from "lucide-react"
 
 export default function PharmaVentesPage() {
-  const { pharmaStock, pharmaVentes, addPharmaVente, updatePharmaStockQuantite } = useData()
+  const t = useT()
+  const lang = useLang((s) => s.lang)
+  const { pharmaStock, pharmaVentes, addPharmaVente, updatePharmaStockQuantite, settings } = useData()
   const [searchTerm, setSearchTerm] = useState("")
   
   // New Sale Modal
@@ -79,9 +84,16 @@ export default function PharmaVentesPage() {
           <h2 className="text-3xl font-bold tracking-tight">Historique des Ventes</h2>
           <p className="text-muted-foreground mt-1">Gérez les ventes de comptoir et sous ordonnance.</p>
         </div>
-        <Button onClick={() => setIsSaleModalOpen(true)} className="gap-2 bg-green-600 hover:bg-green-700">
-          <ShoppingCart size={16} /> Nouvelle Vente
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" className="gap-2" onClick={() => downloadCSV(`ventes-pharmacie-${stamp()}`,
+            ["Date", "Médicaments", "Type", "Total (DA)"],
+            pharmaVentes.map((v) => [new Date(v.date).toLocaleString("fr-FR"), v.items.map((i) => `${i.nom} x${i.quantite}`).join(" | "), v.ordonnance ? "Ordonnance" : "Comptoir", v.total]))}>
+            {t("Exporter Excel")}
+          </Button>
+          <Button onClick={() => setIsSaleModalOpen(true)} className="gap-2 bg-green-600 hover:bg-green-700">
+            <ShoppingCart size={16} /> Nouvelle Vente
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -175,6 +187,13 @@ export default function PharmaVentesPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-green-500">
                       {vente.total.toLocaleString("fr-FR")} DA
+                      <button type="button" className="block ml-auto mt-1 text-xs font-normal text-primary hover:underline"
+                        onClick={() => printInvoice({
+                          numero: `PH-${String(vente.id).slice(-6)}`, date: new Date(vente.date), total: vente.total,
+                          items: vente.items.map((i) => ({ name: i.nom, price: i.prixUnitaire, quantity: i.quantite })),
+                        }, settings, lang === "ar")}>
+                        {t("Facture A4")}
+                      </button>
                     </td>
                   </tr>
                 ))}

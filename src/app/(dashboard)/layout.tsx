@@ -1,21 +1,35 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import {
   Package, LayoutDashboard, Users, ShoppingCart, Settings, Truck,
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
-  Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu, Network, Database
+  Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu, Database,
+  Languages, ShieldCheck, UserPlus, HardDrive
 } from "lucide-react"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { useAuth, useData, initStorage } from "@/lib/store"
 import { SyncStatusIndicator } from "@/components/sync-status"
+import { PharmaAlertsBanner } from "@/components/pharma-alerts"
+import { QuotaWatcher } from "@/components/quota-watcher"
+import { useT, useLang, useInitLang } from "@/lib/i18n"
+
+// Pages interdites selon le rôle (la restriction porte sur l'interface ; les données du compte sont partagées par l'équipe)
+const BLOCKED: Record<string, string[]> = {
+  vendeur: ["/settings", "/database", "/equipe", "/admin", "/employees", "/expenses", "/analytics", "/suppliers"],
+  gerant: ["/settings", "/database", "/equipe", "/admin"],
+}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const router = useRouter()
+  useInitLang()
+  const t = useT()
+  const { lang, setLang } = useLang()
   const { user, logout, restoreSession, loading } = useAuth()
   const data = useData()
   const { products, notifications, loadUserData, markNotificationRead, clearNotifications, settings } = data
@@ -48,7 +62,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => document.removeEventListener("mousedown", handleClick)
   }, [])
 
-  if (!user) return null
+  const role = user?.role ?? "proprietaire"
+  const blockedPaths = BLOCKED[role] ?? []
+  const forbidden = !!user && (
+    blockedPaths.some((b) => pathname === b || pathname.startsWith(b + "/")) ||
+    (pathname.startsWith("/admin") && !user.isAdmin) ||
+    (pathname.startsWith("/equipe") && role !== "proprietaire")
+  )
+  useEffect(() => { if (forbidden) router.replace("/") }, [forbidden, router])
+
+  if (!user || forbidden) return null
 
   const initials = user.username.slice(0, 2).toUpperCase()
   const unread = notifications.filter((n) => !n.read).length
@@ -60,72 +83,74 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const renderNav = () => (
     <>
         <nav className="flex-1 px-4 space-y-1 overflow-y-auto pb-4">
-          <p className="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Vue d&apos;ensemble</p>
-          <NavItem href="/" icon={<LayoutDashboard size={20} />} label="Tableau de Bord" active={pathname === "/"} />
-          <NavItem href="/ai" icon={<Sparkles size={20} />} label="Assistant IA" active={pathname === "/ai"} />
-          <NavItem href="/scan" icon={<Barcode size={20} />} label="Scan" active={pathname === "/scan"} />
-          <NavItem href="/wifi-local" icon={<Network size={20} />} label="WiFi Sync" active={pathname === "/wifi-local"} />
-          <NavItem href="/analytics" icon={<BarChart3 size={20} />} label="Analyses" active={pathname === "/analytics"} />
-          <NavItem href="/database" icon={<Database size={20} />} label="Base de données" active={pathname === "/database"} />
+          <p className="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Vue d'ensemble")}</p>
+          <NavItem href="/" icon={<LayoutDashboard size={20} />} label={t("Tableau de Bord")} active={pathname === "/"} />
+          <NavItem href="/ai" icon={<Sparkles size={20} />} label={t("Assistant IA")} active={pathname === "/ai"} />
+          <NavItem href="/scan" icon={<Barcode size={20} />} label={t("Scan")} active={pathname === "/scan"} />
+          <NavItem href="/analytics" icon={<BarChart3 size={20} />} label={t("Analyses")} active={pathname === "/analytics"} />
+          <NavItem href="/database" icon={<Database size={20} />} label={t("Base de données")} active={pathname === "/database"} />
 
-          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Catalogue</p>
-          <NavItem href="/products" icon={<Package size={20} />} label="Produits" active={pathname === "/products"} badge={outOfStock.length > 0 ? outOfStock.length.toString() : undefined} />
-          <NavItem href="/categories" icon={<Tag size={20} />} label="Catégories" active={pathname === "/categories"} />
-          <NavItem href="/inventory" icon={<FileText size={20} />} label="Stock" active={pathname === "/inventory"} badge={lowStock.length > 0 ? lowStock.length.toString() : undefined} />
+          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Catalogue")}</p>
+          <NavItem href="/products" icon={<Package size={20} />} label={t("Produits")} active={pathname === "/products"} badge={outOfStock.length > 0 ? outOfStock.length.toString() : undefined} />
+          <NavItem href="/categories" icon={<Tag size={20} />} label={t("Catégories")} active={pathname === "/categories"} />
+          <NavItem href="/inventory" icon={<FileText size={20} />} label={t("Stock")} active={pathname === "/inventory"} badge={lowStock.length > 0 ? lowStock.length.toString() : undefined} />
 
           {settings.businessType === "restaurant" && (
             <>
-              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Restaurant</p>
-              <NavItem href="/menu" icon={<UtensilsCrossed size={20} />} label="Menu / Carte" active={pathname === "/menu"} />
-              <NavItem href="/tables" icon={<Sofa size={20} />} label="Tables" active={pathname === "/tables"} />
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Restaurant")}</p>
+              <NavItem href="/menu" icon={<UtensilsCrossed size={20} />} label={t("Menu / Carte")} active={pathname === "/menu"} />
+              <NavItem href="/tables" icon={<Sofa size={20} />} label={t("Tables")} active={pathname === "/tables"} />
             </>
           )}
 
           {settings.businessType === "ecommerce" && (
             <>
-              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">E-commerce</p>
-              <NavItem href="/channels" icon={<Globe size={20} />} label="Canaux de vente" active={pathname === "/channels"} />
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("E-commerce")}</p>
+              <NavItem href="/channels" icon={<Globe size={20} />} label={t("Canaux de vente")} active={pathname === "/channels"} />
             </>
           )}
 
           {settings.businessType === "logistics" && (
             <>
-              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Logistique</p>
-              <NavItem href="/warehouses" icon={<Warehouse size={20} />} label="Entrepôts" active={pathname === "/warehouses"} />
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Logistique")}</p>
+              <NavItem href="/warehouses" icon={<Warehouse size={20} />} label={t("Entrepôts")} active={pathname === "/warehouses"} />
             </>
           )}
 
           {settings.businessType === "industrial" && (
             <>
-              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Industriel</p>
-              <NavItem href="/industrial" icon={<Factory size={20} />} label="Production" active={pathname === "/industrial"} />
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Industriel")}</p>
+              <NavItem href="/industrial" icon={<Factory size={20} />} label={t("Production")} active={pathname === "/industrial"} />
             </>
           )}
 
           {settings.businessType === "pharma" && (
             <>
-              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pharmacie</p>
-              <NavItem href="/pharma" icon={<Activity size={20} />} label="Tableau de Bord" active={pathname === "/pharma"} />
-              <NavItem href="/pharma/stock" icon={<Pill size={20} />} label="Stock Médicaments" active={pathname === "/pharma/stock"} />
-              <NavItem href="/pharma/ventes" icon={<Receipt size={20} />} label="Historique Ventes" active={pathname === "/pharma/ventes"} />
+              <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Pharmacie")}</p>
+              <NavItem href="/pharma" icon={<Activity size={20} />} label={t("Tableau de Bord")} active={pathname === "/pharma"} />
+              <NavItem href="/pharma/stock" icon={<Pill size={20} />} label={t("Stock Médicaments")} active={pathname === "/pharma/stock"} />
+              <NavItem href="/pharma/ventes" icon={<Receipt size={20} />} label={t("Historique Ventes")} active={pathname === "/pharma/ventes"} />
             </>
           )}
 
-          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Ventes & Marketing</p>
-          <NavItem href="/pos" icon={<ShoppingCart size={20} />} label="Point de Vente" active={pathname === "/pos"} />
-          <NavItem href="/coupons" icon={<Percent size={20} />} label="Coupons" active={pathname === "/coupons"} />
+          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Ventes & Marketing")}</p>
+          <NavItem href="/pos" icon={<ShoppingCart size={20} />} label={t("Point de Vente")} active={pathname === "/pos"} />
+          <NavItem href="/coupons" icon={<Percent size={20} />} label={t("Coupons")} active={pathname === "/coupons"} />
 
-          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Finances</p>
-          <NavItem href="/expenses" icon={<TrendingDown size={20} />} label="Dépenses" active={pathname === "/expenses"} />
+          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Finances")}</p>
+          <NavItem href="/expenses" icon={<TrendingDown size={20} />} label={t("Dépenses")} active={pathname === "/expenses"} />
 
-          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">CRM</p>
-          <NavItem href="/customers" icon={<Users size={20} />} label="Clients" active={pathname === "/customers"} />
-          <NavItem href="/suppliers" icon={<Truck size={20} />} label="Fournisseurs" active={pathname === "/suppliers"} />
-          <NavItem href="/employees" icon={<Briefcase size={20} />} label="Employés" active={pathname === "/employees"} />
+          <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("CRM")}</p>
+          <NavItem href="/customers" icon={<Users size={20} />} label={t("Clients")} active={pathname === "/customers"} />
+          <NavItem href="/suppliers" icon={<Truck size={20} />} label={t("Fournisseurs")} active={pathname === "/suppliers"} />
+          {!blockedPaths.includes("/employees") && <NavItem href="/employees" icon={<Briefcase size={20} />} label={t("Employés")} active={pathname === "/employees"} />}
+          <NavItem href="/stockage" icon={<HardDrive size={20} />} label={t("Stockage")} active={pathname === "/stockage"} />
+          {role === "proprietaire" && <NavItem href="/equipe" icon={<UserPlus size={20} />} label={t("Équipe")} active={pathname === "/equipe"} />}
+          {user.isAdmin && <NavItem href="/admin" icon={<ShieldCheck size={20} />} label={t("Administration")} active={pathname === "/admin"} />}
         </nav>
 
         <div className="p-4 mt-auto border-t">
-          <NavItem href="/settings" icon={<Settings size={20} />} label="Paramètres" active={pathname === "/settings"} />
+          {!blockedPaths.includes("/settings") && <NavItem href="/settings" icon={<Settings size={20} />} label={t("Paramètres")} active={pathname === "/settings"} />}
         </div>
     </>
   )
@@ -165,6 +190,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </h1>
           </div>
           <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setLang(lang === "ar" ? "fr" : "ar")} title={t("Langue")}
+              className="cursor-pointer h-9 px-2 rounded-lg flex items-center gap-1 text-xs text-muted-foreground hover:bg-muted transition-colors">
+              <Languages size={16} />{lang === "ar" ? "FR" : "عربي"}
+            </button>
             {/* Sync Status */}
             <SyncStatusIndicator />
             {/* Scan rapide */}
@@ -208,6 +237,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </button>
           </div>
         </header>
+        <QuotaWatcher />
+        {settings.businessType === "pharma" && <PharmaAlertsBanner />}
         <div className="flex-1 overflow-auto p-6">{children}</div>
       </main>
     </div>

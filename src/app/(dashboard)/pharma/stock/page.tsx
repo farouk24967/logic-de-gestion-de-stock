@@ -7,9 +7,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { Search, Plus, AlertTriangle, Edit, Trash2, Check, Download, XCircle } from "lucide-react"
+import { downloadCSV, stamp } from "@/lib/export"
+import { useT } from "@/lib/i18n"
+import { Search, Plus, AlertTriangle, Edit, Trash2, Pill, Check, Download, XCircle } from "lucide-react"
 
 export default function PharmaStockPage() {
+  const t = useT()
   const { pharmaStock, suppliers, addPharmaStock, updatePharmaStockQuantite, deletePharmaStock } = useData()
   const [searchTerm, setSearchTerm] = useState("")
   
@@ -104,8 +107,10 @@ export default function PharmaStockPage() {
           <p className="text-muted-foreground mt-1">Gérez vos lots et surveillez les péremptions.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" className="gap-2">
-            <Download size={16} /> Exporter
+          <Button variant="outline" className="gap-2" onClick={() => downloadCSV(`stock-medicaments-${stamp()}`,
+            ["Médicament", "DCI", "Forme", "Dosage", "Lot", "Expiration", "Quantité", "Seuil d'alerte", "Prix achat (DA)", "Prix vente (DA)", "Emplacement"],
+            pharmaStock.map((s) => [s.nomMarque, s.dci, s.forme, s.dosage, s.numLot, s.dateExpiration, s.quantite, s.seuilAlerte, s.prixAchat, s.prixVente, s.emplacement]))}>
+            <Download size={16} /> {t("Exporter Excel")}
           </Button>
           <Button onClick={() => setIsAddModalOpen(true)} className="gap-2">
             <Plus size={16} /> Ajouter au stock

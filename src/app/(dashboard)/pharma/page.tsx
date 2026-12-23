@@ -1,6 +1,7 @@
 "use client"
 
 import { useData } from "@/lib/store"
+import { PharmaAlertsCard } from "@/components/pharma-alerts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Pill, AlertTriangle, XCircle, DollarSign, TrendingUp, ShoppingCart } from "lucide-react"
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis, PieChart, Pie, Cell } from "recharts"
@@ -81,6 +82,8 @@ export default function PharmaDashboard() {
         <h2 className="text-3xl font-bold tracking-tight">Tableau de bord Pharmacie</h2>
         <p className="text-muted-foreground mt-1">Vue d&apos;ensemble de votre stock de médicaments et des ventes.</p>
       </div>
+
+      <PharmaAlertsCard />
 
       <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
         <Card className="bg-card/50">
