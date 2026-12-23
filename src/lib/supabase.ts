@@ -39,6 +39,7 @@ function isOnline(): boolean {
  * Récupère les données d'un utilisateur depuis Supabase.
  * Retourne null si hors-ligne ou erreur réseau.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchUserData(userId: string): Promise<any | null> {
   if (!supabase || !isOnline()) return null
   try {
@@ -60,6 +61,7 @@ export async function fetchUserData(userId: string): Promise<any | null> {
  */
 export async function saveUserDataToSupabase(
   userId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any
 ): Promise<boolean> {
   if (!supabase || !isOnline()) return false

@@ -34,6 +34,7 @@ export default function EquipePage() {
     const { data } = await supabase.rpc("equipe_lister")
     setMembres((data as Membre[]) || [])
   }, [])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement au montage, pas de boucle de rendu
   useEffect(() => { load() }, [load])
 
   const prefix = (user?.username || "").toLowerCase()

@@ -43,6 +43,7 @@ export default function AdminPage() {
     setErr("")
     setComptes((data as Compte[]) || [])
   }, [])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement au montage, pas de boucle de rendu
   useEffect(() => { load() }, [load])
 
   const creer = async () => {
@@ -160,7 +161,7 @@ export default function AdminPage() {
           </table>
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">Une licence expirée ou suspendue coupe l'accès aux données du client et de son équipe.</p>
+      <p className="text-xs text-muted-foreground">Une licence expirée ou suspendue coupe l&apos;accès aux données du client et de son équipe.</p>
     </div>
   )
 }

@@ -22,6 +22,7 @@ export function QuotaWatcher() {
   useEffect(() => {
     registerSW()
     getPushState().then(setPush)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement au montage, pas de boucle de rendu
     try { setDismissed(localStorage.getItem(DISMISS_KEY) === "1") } catch {}
     refresh()
     const id = setInterval(refresh, 3 * 60 * 1000)

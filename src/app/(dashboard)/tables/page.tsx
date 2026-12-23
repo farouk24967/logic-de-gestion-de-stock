@@ -85,7 +85,7 @@ export default function TablesPage() {
               <div className="space-y-2"><label className="text-sm font-medium">Places</label><Input type="number" value={editing.seats || ""} onChange={(e) => setEditing({ ...editing, seats: parseInt(e.target.value) || 1 })} /></div>
               <div className="space-y-2"><label className="text-sm font-medium">Serveur</label><Input value={editing.server} onChange={(e) => setEditing({ ...editing, server: e.target.value })} /></div>
               <div className="space-y-2"><label className="text-sm font-medium">Statut</label>
-                <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as any })}
+                <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as typeof editing.status })}
                   className="w-full h-9 px-3 text-sm rounded-md border bg-background/50">
                   <option value="free">Libre</option><option value="occupied">Occupée</option><option value="reserved">Réservée</option>
                 </select>
