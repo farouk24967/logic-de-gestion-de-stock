@@ -192,7 +192,7 @@ export default function SuppliersPage() {
           {editing && (
             <div className="grid grid-cols-2 gap-4 py-4">
               <div className="space-y-2 col-span-2">
-                <label className="text-sm font-medium">Nom de l'entreprise</label>
+                <label className="text-sm font-medium">Nom de l&apos;entreprise</label>
                 <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Nom" />
               </div>
               <div className="space-y-2">

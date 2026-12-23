@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useData, Coupon } from "@/lib/store"
@@ -133,7 +133,7 @@ export default function CouponsPage() {
                   <Input type="number" min={0} value={editing.minAmount || ""} onChange={(e) => setEditing({ ...editing, minAmount: +e.target.value })} />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Limite d'utilisation</label>
+                  <label className="text-sm font-medium">Limite d&apos;utilisation</label>
                   <Input type="number" min={0} value={editing.usageLimit || ""} onChange={(e) => setEditing({ ...editing, usageLimit: +e.target.value })} />
                 </div>
               </div>

@@ -1,9 +1,9 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { useData, PharmaStock } from "@/lib/store"
 import { loadMedicaments, searchMedicaments, MedicamentRef } from "@/lib/medicaments"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
@@ -26,7 +26,6 @@ export default function PharmaStockPage() {
   
   // Add form state
   const [searchRefQuery, setSearchRefQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<MedicamentRef[]>([])
   const [selectedMed, setSelectedMed] = useState<MedicamentRef | null>(null)
   const [newStock, setNewStock] = useState<Partial<PharmaStock>>({
     numLot: "", dateExpiration: "", quantite: 0, prixAchat: 0, prixVente: 0, emplacement: "", seuilAlerte: 10
@@ -43,13 +42,10 @@ export default function PharmaStockPage() {
     })
   }, [])
 
-  useEffect(() => {
-    if (searchRefQuery.length >= 2) {
-      setSearchResults(searchMedicaments(searchRefQuery, medicamentsRef, 5))
-    } else {
-      setSearchResults([])
-    }
-  }, [searchRefQuery, medicamentsRef])
+  const searchResults = useMemo(
+    () => (searchRefQuery.length >= 2 ? searchMedicaments(searchRefQuery, medicamentsRef, 5) : []),
+    [searchRefQuery, medicamentsRef]
+  )
 
   const filteredStock = pharmaStock.filter(item => 
     item.nomMarque.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -271,7 +267,7 @@ export default function PharmaStockPage() {
                     <Input value={newStock.numLot} onChange={e => setNewStock({...newStock, numLot: e.target.value})} placeholder="Ex: L123456" />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Date d'expiration *</label>
+                    <label className="text-sm font-medium">Date d&apos;expiration *</label>
                     <Input type="date" value={newStock.dateExpiration} onChange={e => setNewStock({...newStock, dateExpiration: e.target.value})} />
                   </div>
                   <div className="space-y-2">
@@ -279,11 +275,11 @@ export default function PharmaStockPage() {
                     <Input type="number" value={newStock.quantite || ""} onChange={e => setNewStock({...newStock, quantite: Number(e.target.value)})} min="1" />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Seuil d'alerte</label>
+                    <label className="text-sm font-medium">Seuil d&apos;alerte</label>
                     <Input type="number" value={newStock.seuilAlerte || ""} onChange={e => setNewStock({...newStock, seuilAlerte: Number(e.target.value)})} min="0" />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Prix d'achat unitaire</label>
+                    <label className="text-sm font-medium">Prix d&apos;achat unitaire</label>
                     <Input type="number" value={newStock.prixAchat || ""} onChange={e => setNewStock({...newStock, prixAchat: Number(e.target.value)})} min="0" />
                   </div>
                   <div className="space-y-2">

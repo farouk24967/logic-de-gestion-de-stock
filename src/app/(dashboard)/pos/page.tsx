@@ -8,7 +8,7 @@ import { useData, useAuth, Product } from "@/lib/store"
 import { CameraScanner } from "@/components/camera-scanner"
 import { ScannerInput } from "@/components/scanner"
 import { parseScan, findProductByScan, playBeep } from "@/lib/scan"
-import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG } from "@/lib/ticket"
+import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG, parseTicketQR, ticketNumber } from "@/lib/ticket"
 import { printInvoice } from "@/lib/invoice"
 import { useLang } from "@/lib/i18n"
 
@@ -144,6 +144,20 @@ export default function POSPage() {
   }
 
   const handleScan = (code: string) => {
+    // QR d'un bon de caisse : on affiche la vente, on n'ajoute rien au panier.
+    const bon = parseTicketQR(code)
+    if (bon) {
+      const sale = useData.getState().sales.find((s) => ticketNumber(s.id) === bon.no)
+      if (sale) {
+        const qty = sale.items.reduce((n, i) => n + i.quantity, 0)
+        const when = new Date(sale.date)
+        const day = Number.isNaN(when.getTime()) ? "" : ` du ${when.toLocaleDateString("fr-FR")} à ${when.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
+        notify("ok", `Bon n° ${bon.no}${day} : ${qty} article${qty > 1 ? "s" : ""}, ${fmtDZD(sale.total)}. Aucun produit ajouté.`)
+      } else {
+        notify("unknown", `Bon n° ${bon.no} (${bon.total}) introuvable sur cette caisse. Aucun produit ajouté.`)
+      }
+      return
+    }
     const scan = parseScan(code)
     if (!scan.raw) return
     const product = findProductByScan(useData.getState().products, scan)

@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useData, Category } from "@/lib/store"
-import { Plus, Edit3, Trash2, Tag, Palette } from "lucide-react"
+import { Plus, Edit3, Trash2, Tag } from "lucide-react"
 
 const COLORS = ["#6366f1", "#ec4899", "#22c55e", "#f59e0b", "#ef4444", "#06b6d4", "#8b5cf6", "#14b8a6", "#f97316", "#6b7280"]
 

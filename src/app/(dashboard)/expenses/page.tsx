@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { useData, Expense } from "@/lib/store"
-import { Plus, Trash2, Search, Receipt, TrendingDown } from "lucide-react"
+import { useData } from "@/lib/store"
+import { Plus, Trash2, Search, Receipt } from "lucide-react"
 
 const EXPENSE_CATEGORIES = ["Loyer", "Électricité", "Eau", "Internet", "Salaires", "Transport", "Marketing", "Fournitures", "Entretien", "Autre"]
 

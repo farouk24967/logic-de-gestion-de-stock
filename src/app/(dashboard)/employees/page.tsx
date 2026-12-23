@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useData, Employee } from "@/lib/store"
-import { Search, Briefcase, Mail, Phone, DollarSign, Plus, Edit3, Trash2 } from "lucide-react"
+import { Search, Briefcase, Mail, Phone, Plus, Edit3, Trash2 } from "lucide-react"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 0 })
@@ -118,7 +118,7 @@ export default function EmployeesPage() {
                   <th className="px-6 py-3 font-medium">Poste</th>
                   <th className="px-6 py-3 font-medium">Contact</th>
                   <th className="px-6 py-3 font-medium text-right">Salaire</th>
-                  <th className="px-6 py-3 font-medium">Date d'embauche</th>
+                  <th className="px-6 py-3 font-medium">Date d&apos;embauche</th>
                   <th className="px-6 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
@@ -204,7 +204,7 @@ export default function EmployeesPage() {
                 <Input value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} placeholder="+213 5X XX XX XX" />
               </div>
               <div className="space-y-2 col-span-2">
-                <label className="text-sm font-medium">Date d'embauche</label>
+                <label className="text-sm font-medium">Date d&apos;embauche</label>
                 <Input type="date" value={editing.hireDate} onChange={(e) => setEditing({ ...editing, hireDate: e.target.value })} />
               </div>
             </div>

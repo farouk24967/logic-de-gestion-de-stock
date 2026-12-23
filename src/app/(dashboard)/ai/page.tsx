@@ -1,12 +1,12 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth, useData } from "@/lib/store"
-import { processMessage } from "@/lib/ai"
-import { Send, Bot, User, Sparkles, TrendingUp, Package, Users, BarChart3 } from "lucide-react"
+import { processMessage, type AIAction, type AIResult } from "@/lib/ai"
+import { Send, Bot, User, Sparkles, TrendingUp, Package, Users, BarChart3, Wallet } from "lucide-react"
 
 type Message = {
   role: "user" | "assistant"
@@ -16,43 +16,146 @@ type Message = {
 
 const QUICK_ACTIONS = [
   { label: "Rapport complet", icon: BarChart3 },
-  { label: "Analyse ventes", icon: TrendingUp },
+  { label: "Rapport ventes", icon: TrendingUp },
   { label: "État du stock", icon: Package },
   { label: "Top clients", icon: Users },
+  { label: "Bilan financier", icon: Wallet },
   { label: "Suggestions", icon: Sparkles },
 ]
+
+function renderInline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|(?<![\w])_[^_]+_(?![\w]))/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{part.slice(1, -1)}</code>
+    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) return <em key={i} className="text-muted-foreground">{part.slice(1, -1)}</em>
+    return part
+  })
+}
+
+function Markdown({ text }: { text: string }) {
+  const lines = text.split("\n")
+  const out: ReactNode[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim().startsWith("|")) {
+      const rows: string[][] = []
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        if (!/^\|[\s|:-]+\|?$/.test(lines[i].trim())) rows.push(lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()))
+        i++
+      }
+      i--
+      out.push(
+        <table key={i} className="my-2 w-full text-xs border-collapse">
+          <thead>
+            <tr>{rows[0]?.map((c, k) => <th key={k} className="border-b px-2 py-1 text-left font-semibold">{renderInline(c)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.slice(1).map((r, k) => (
+              <tr key={k}>{r.map((c, j) => <td key={j} className={`border-b border-muted px-2 py-1 ${j > 0 ? "text-right tabular-nums" : ""}`}>{renderInline(c)}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      )
+    } else if (line.startsWith("## ")) {
+      out.push(<div key={i} className="text-base font-bold mt-3 mb-1">{renderInline(line.slice(3))}</div>)
+    } else if (/^-{3,}$/.test(line.trim())) {
+      out.push(<hr key={i} className="my-2 border-muted" />)
+    } else if (/^\s*- /.test(line)) {
+      out.push(<div key={i} className="ml-2 flex gap-2"><span>•</span><span>{renderInline(line.replace(/^\s*- /, ""))}</span></div>)
+    } else if (/^\d+\.\s/.test(line)) {
+      out.push(<div key={i} className="ml-2">{renderInline(line)}</div>)
+    } else if (line.trim() === "") {
+      out.push(<div key={i} className="h-2" />)
+    } else {
+      out.push(<div key={i}>{renderInline(line)}</div>)
+    }
+  }
+  return <>{out}</>
+}
+
+const YES = /^(oui|ouais|o|ok|yes|y|confirme\w*|d'accord|vas-y|valide\w*)\b/i
+const NO = /^(non|no|n|annul\w*|stop|laisse)\b/i
 
 export default function AIPage() {
   const { user } = useAuth()
   const data = useData()
-  const [messages, setMessages] = useState<Message[]>([
+  const loadUserData = data.loadUserData
+  const [messages, setMessages] = useState<Message[]>(() => [
     {
       role: "assistant",
-      content: `👋 Bonjour **${user?.username || "utilisateur"}** ! Je suis votre assistant IA. Posez-moi des questions sur votre commerce ou donnez-moi des instructions.`,
+      content: `👋 Bonjour **${user?.username || "utilisateur"}** ! Je suis votre assistant. Demandez un rapport, une info sur un produit, ou donnez-moi une instruction. Dites « aide » pour la liste complète.`,
       timestamp: Date.now(),
     },
   ])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const pending = useRef<AIResult | null>(null)
 
   useEffect(() => {
-    if (user) data.loadUserData(user.id)
-  }, [user])
+    if (user) loadUserData(user.id)
+  }, [user, loadUserData])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
+  const apply = (action: AIAction) => {
+    switch (action.type) {
+      case "addProduct":
+        data.addProduct({ ...action.product, id: data.getNextProductId() })
+        break
+      case "updateProduct": {
+        const p = data.products.find((x) => x.id === action.id)
+        if (p) data.updateProduct({ ...p, ...action.patch })
+        break
+      }
+      case "adjustStock": {
+        const p = data.products.find((x) => x.id === action.id)
+        if (!p) break
+        data.updateProductStock(p.id, action.delta)
+        data.addInventoryMovement({
+          id: data.getNextProductId(),
+          productId: p.id,
+          productName: p.name,
+          type: action.delta > 0 ? "in" : "out",
+          quantity: Math.abs(action.delta),
+          date: new Date().toISOString(),
+          reason: action.reason,
+        })
+        break
+      }
+      case "deleteProduct":
+        data.deleteProduct(action.id)
+        break
+    }
+  }
+
+  const push = (content: string) => setMessages((prev) => [...prev, { role: "assistant", content, timestamp: Date.now() }])
+
   const handleSend = async () => {
-    if (!input.trim() || loading) return
-    const userMsg: Message = { role: "user", content: input.trim(), timestamp: Date.now() }
-    setMessages((prev) => [...prev, userMsg])
+    const text = input.trim()
+    if (!text || loading) return
+    setMessages((prev) => [...prev, { role: "user", content: text, timestamp: Date.now() }])
     setInput("")
     setLoading(true)
 
     try {
-      const ctx = {
+      const waiting = pending.current
+      if (waiting) {
+        pending.current = null
+        if (YES.test(text)) {
+          if (waiting.action) apply(waiting.action)
+          push(waiting.doneText || "✅ C'est fait.")
+          return
+        }
+        if (NO.test(text)) {
+          push("👍 Annulé, rien n'a été modifié.")
+          return
+        }
+      }
+
+      const result = await processMessage(text, {
         products: data.products,
         customers: data.customers,
         sales: data.sales,
@@ -63,56 +166,17 @@ export default function AIPage() {
         suppliers: data.suppliers,
         employees: data.employees,
         storeName: data.settings.storeName,
-      }
+      })
 
-      const response = await processMessage(userMsg.content, ctx)
-      const isAction = response.includes("✅ **Produit ajouté") || response.includes("🗑️ **Produit supprimé") || response.includes("✅ **Code-barres mis à jour")
-
-      if (isAction) {
-        if (response.includes("✅ **Produit ajouté")) {
-          const nameMatch = userMsg.content.match(/(?:nom[ée]|s'appelle|nomm[ée])\s*[""]?([^""\d,]+)[""]?/i)
-          const priceMatch = userMsg.content.match(/(?:prix|vend[ue]?)\s*(?:à|:)?\s*(\d+[\d\s]*)/i)
-          const stockMatch = userMsg.content.match(/(?:stock|quantit[ée])\s*(?:de|:)?\s*(\d+)/i)
-          const categoryMatch = userMsg.content.match(/(?:cat[ée]gorie|cat[ée]gory)\s*(?:de|:)?\s*["""]?([^""\d,]+)["""]?/i)
-          const costMatch = userMsg.content.match(/(?:co[uû]t|prix d'achat|cost)\s*(?:de|:)?\s*(\d+[\d\s]*)/i)
-
-          const name = nameMatch ? nameMatch[1].trim() : "Produit"
-          const price = priceMatch ? parseInt(priceMatch[1].replace(/\s/g, "")) : 0
-          const stock = stockMatch ? parseInt(stockMatch[1]) : 0
-          const category = categoryMatch ? categoryMatch[1].trim() : "Général"
-          const cost = costMatch ? parseInt(costMatch[1].replace(/\s/g, "")) : Math.round(price * 0.6)
-
-          data.addProduct({
-            id: data.getNextProductId(),
-            name, selling_price: price, cost_price: cost, stock,
-            category, min_stock: 5,
-            sku: data.generateSku(category),
-            barcode: data.generateBarcode(),
-            image: "", images: [], notes: "", tags: [],
-            status: "active",
-          })
-        }
-
-        if (response.includes("🗑️ **Produit supprimé")) {
-          const idMatch = userMsg.content.match(/ID\s*(\d+)/i)
-          if (idMatch) data.deleteProduct(parseInt(idMatch[1]))
-        }
-
-        if (response.includes("✅ **Code-barres mis à jour")) {
-        }
-      }
-
-      const aiMsg: Message = { role: "assistant", content: response, timestamp: Date.now() }
-      setMessages((prev) => [...prev, aiMsg])
-    } catch {
-      const aiMsg: Message = {
-        role: "assistant",
-        content: "❌ Une erreur s'est produite lors de l'analyse. Veuillez réessayer.",
-        timestamp: Date.now(),
-      }
-      setMessages((prev) => [...prev, aiMsg])
+      if (result.action && result.confirm) pending.current = result
+      else if (result.action) apply(result.action)
+      push(result.text)
+    } catch (e) {
+      console.error(e)
+      push("❌ Une erreur s'est produite. Veuillez réessayer.")
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   const handleQuickAction = (action: string) => {
@@ -135,7 +199,7 @@ export default function AIPage() {
             Assistant IA
           </h2>
           <p className="text-muted-foreground mt-1">
-            Analysez, gérez et optimisez votre commerce avec l'intelligence artificielle.
+            Analysez, gérez et optimisez votre commerce avec l&apos;intelligence artificielle.
           </p>
         </div>
       </div>
@@ -151,39 +215,13 @@ export default function AIPage() {
                   </div>
                 )}
                 <div
-                  className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                  className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed break-words ${
                     msg.role === "user"
                       ? "bg-blue-600 text-white"
                       : "bg-muted/50 text-foreground border"
                   }`}
                 >
-                  {msg.content.split("\n").map((line, j) => (
-                    <span key={j}>
-                      {line.startsWith("|") && line.endsWith("|")
-                        ? <span className="font-mono text-xs">{line}</span>
-                        : line.startsWith("## ")
-                        ? <span className="text-base font-bold block mt-3 mb-1">{line.replace("## ", "")}</span>
-                        : line.startsWith("---")
-                        ? <hr className="my-2 border-muted" />
-                        : line.startsWith("*") && line.endsWith("*")
-                        ? <span className="italic text-muted-foreground block">{line.slice(1, -1)}</span>
-                        : line.match(/^\*\*(.+)\*\*$/)
-                        ? <span className="font-bold block mt-2">{line.replace(/\*\*/g, "")}</span>
-                        : line.startsWith("_") && line.endsWith("_")
-                        ? <span className="italic text-muted-foreground block">{line.slice(1, -1)}</span>
-                        : line.startsWith("- ")
-                        ? <span className="block ml-2 text-foreground/90">{line}</span>
-                        : line.match(/^\s*\d+\.\s/)
-                        ? <span className="block ml-4 text-foreground/90">{line}</span>
-                        : line.startsWith("  - ")
-                        ? <span className="block ml-6 text-foreground/80">{line}</span>
-                        : line.startsWith("  ")
-                        ? <span className="block ml-4 text-foreground/80">{line}</span>
-                        : line
-                      }
-                      {j < msg.content.split("\n").length - 1 && <br />}
-                    </span>
-                  ))}
+                  {msg.role === "user" ? msg.content : <Markdown text={msg.content} />}
                 </div>
                 {msg.role === "user" && (
                   <div className="flex-shrink-0 h-8 w-8 rounded-full bg-blue-600 flex items-center justify-center">

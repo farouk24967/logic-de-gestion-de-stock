@@ -1,28 +1,21 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { isSupabaseConfigured, supabase } from "@/lib/supabase"
+import { useSyncExternalStore } from "react"
+import { isSupabaseConfigured } from "@/lib/supabase"
 import { Cloud, CloudOff, Loader2 } from "lucide-react"
 
+function subscribeOnline(cb: () => void) {
+  window.addEventListener("online", cb)
+  window.addEventListener("offline", cb)
+  return () => {
+    window.removeEventListener("online", cb)
+    window.removeEventListener("offline", cb)
+  }
+}
+
 export function SyncStatusIndicator() {
-  const [online, setOnline] = useState(true)
-  const [syncing, setSyncing] = useState(false)
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) return
-
-    const handleOnline = () => setOnline(true)
-    const handleOffline = () => setOnline(false)
-
-    window.addEventListener("online", handleOnline)
-    window.addEventListener("offline", handleOffline)
-    setOnline(navigator.onLine)
-
-    return () => {
-      window.removeEventListener("online", handleOnline)
-      window.removeEventListener("offline", handleOffline)
-    }
-  }, [])
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true)
+  const syncing = false
 
   if (!isSupabaseConfigured) return null
 

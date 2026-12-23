@@ -122,7 +122,7 @@ export default function PharmaVentesPage() {
         <Card className="bg-card/50">
           <CardContent className="p-6 flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-muted-foreground">Chiffre d'Affaires</p>
+              <p className="text-sm font-medium text-muted-foreground">Chiffre d&apos;Affaires</p>
               <h3 className="text-2xl font-bold text-green-500">
                 {pharmaVentes.reduce((acc, v) => acc + v.total, 0).toLocaleString("fr-FR")} DA
               </h3>

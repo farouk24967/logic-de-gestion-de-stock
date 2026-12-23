@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react"
 import { BrowserMultiFormatReader } from "@zxing/library"
-import { Scan, Camera, Loader2, X, Smartphone } from "lucide-react"
+import { Scan, Loader2, X } from "lucide-react"
 
 type ScannerProps = {
   onScan: (code: string) => void
