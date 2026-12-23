@@ -3,11 +3,14 @@
 import { useState, useMemo, useRef, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer, Camera, Ban, CheckCircle, HelpCircle, FileText, Image as ImageIcon } from "lucide-react"
+import { ShoppingCart, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Search, Tag, Receipt, Printer, Camera, Ban, CheckCircle, HelpCircle, FileText, Image as ImageIcon, Sparkles, Loader2 } from "lucide-react"
+import { Input } from "@/components/ui/input"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { lookupBarcode, displayName, contribuerCatalogue } from "@/lib/smartscan"
 import { useData, useAuth, Product } from "@/lib/store"
 import { CameraScanner } from "@/components/camera-scanner"
 import { ScannerInput } from "@/components/scanner"
-import { parseScan, findProductByScan, playBeep } from "@/lib/scan"
+import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
 import { TicketData, ticketToDataUrl, downloadTicketPDF, downloadTicketPNG, parseTicketQR, ticketNumber } from "@/lib/ticket"
 import { printInvoice } from "@/lib/invoice"
 import { useLang } from "@/lib/i18n"
@@ -33,6 +36,8 @@ type Feedback = {
   kind: "ok" | "unknown" | "blocked"
   text: string
   id: number
+  /** code-barres inconnu : permet de proposer « Ajouter ce produit » */
+  addCode?: string
 }
 
 export default function POSPage() {
@@ -111,8 +116,41 @@ export default function POSPage() {
     setCart(next)
   }
 
-  const notify = (kind: Feedback["kind"], text: string) => {
-    setFeedback({ kind, text, id: ++feedbackSeq.current })
+  // Ajout rapide d'un produit inconnu scanné en caisse (Smart Scan : nom retrouvé automatiquement)
+  type Quick = { barcode: string; name: string; category: string; price: string; cost: string; stock: string; note: string; busy: boolean }
+  const [quick, setQuick] = useState<Quick | null>(null)
+
+  const openQuick = async (code: string) => {
+    setFeedback(null)
+    setQuick({ barcode: code, name: "", category: "", price: "", cost: "", stock: "1", note: "Recherche du produit…", busy: true })
+    const info = await lookupBarcode(code)
+    setQuick((q) => (q && q.barcode === code ? {
+      ...q, busy: false, name: info ? displayName(info) : "", category: info?.category ?? "",
+      note: info ? `Reconnu (${info.source}) : vérifiez le nom, puis indiquez le prix et le stock.` : "Produit non reconnu : saisissez son nom et son prix.",
+    } : q))
+  }
+
+  const saveQuick = () => {
+    if (!quick) return
+    const price = Number(quick.price.replace(",", "."))
+    const cost = Number(quick.cost.replace(",", ".")) || 0
+    const stock = Math.floor(Number(quick.stock))
+    if (!quick.name.trim() || !(price > 0) || !(stock >= 0)) {
+      setQuick({ ...quick, note: "Le nom, un prix de vente supérieur à 0 et le stock sont obligatoires." })
+      return
+    }
+    const state = useData.getState()
+    const base = buildProductFromScan(parseScan(quick.barcode), state.getNextProductId(), state.generateSku(quick.category))
+    const product: Product = { ...base, name: quick.name.trim(), category: quick.category || base.category, selling_price: price, cost_price: cost, stock, barcode: quick.barcode }
+    state.addProduct(product)
+    contribuerCatalogue(product.barcode, product.name, product.category)
+    setQuick(null)
+    if (stock > 0) addToCart(product, true)
+    else notify("ok", `« ${product.name} » ajouté au catalogue (stock 0).`)
+  }
+
+  const notify = (kind: Feedback["kind"], text: string, addCode?: string) => {
+    setFeedback({ kind, text, id: ++feedbackSeq.current, addCode })
     playBeep(kind === "ok" ? "ok" : "error")
   }
 
@@ -162,7 +200,8 @@ export default function POSPage() {
     if (!scan.raw) return
     const product = findProductByScan(useData.getState().products, scan)
     if (!product) {
-      notify("unknown", `Produit inconnu (${scan.barcode || scan.raw}) : non ajouté au panier.`)
+      const digits = (scan.barcode || scan.raw).replace(/\D/g, "")
+      notify("unknown", `Produit inconnu (${scan.barcode || scan.raw}) : non ajouté au panier.`, digits.length >= 8 && digits.length <= 14 ? digits : undefined)
       return
     }
     addToCart(product, true)
@@ -352,8 +391,36 @@ export default function POSPage() {
               </span>
             )}
             <span>{feedback.text}</span>
+            {feedback.kind === "unknown" && feedback.addCode && (
+              <button type="button" className="ml-auto shrink-0 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-bold text-white"
+                onClick={(e) => { e.stopPropagation(); openQuick(feedback.addCode!) }}>
+                Ajouter ce produit
+              </button>
+            )}
           </div>
         )}
+
+        <Dialog open={!!quick} onOpenChange={(o) => { if (!o) setQuick(null) }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader><DialogTitle className="flex items-center gap-2"><Sparkles size={18} />Ajouter ce produit</DialogTitle></DialogHeader>
+            {quick && (
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">Code-barres : {quick.barcode}</p>
+                <p className="text-sm flex items-center gap-2">{quick.busy && <Loader2 className="animate-spin" size={16} />}{quick.note}</p>
+                <Input placeholder="Nom du produit" value={quick.name} onChange={(e) => setQuick({ ...quick, name: e.target.value })} disabled={quick.busy} />
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1 text-xs">Prix de vente (DA)
+                    <Input inputMode="decimal" value={quick.price} onChange={(e) => setQuick({ ...quick, price: e.target.value })} /></label>
+                  <label className="space-y-1 text-xs">Prix d&apos;achat (DA)
+                    <Input inputMode="decimal" value={quick.cost} onChange={(e) => setQuick({ ...quick, cost: e.target.value })} /></label>
+                  <label className="space-y-1 text-xs">Stock
+                    <Input inputMode="numeric" value={quick.stock} onChange={(e) => setQuick({ ...quick, stock: e.target.value })} /></label>
+                </div>
+                <Button className="w-full" onClick={saveQuick} disabled={quick.busy}>Enregistrer et ajouter au panier</Button>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
 
         {products.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
