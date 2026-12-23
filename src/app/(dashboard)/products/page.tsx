@@ -439,7 +439,7 @@ export default function ProductsPage() {
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Status</label>
-                    <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as any })}
+                    <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as typeof editing.status })}
                       className="w-full h-9 px-3 text-sm rounded-md border bg-background/50 focus:outline-none focus:ring-1 focus:ring-primary">
                       <option value="active">Actif</option>
                       <option value="draft">Brouillon</option>

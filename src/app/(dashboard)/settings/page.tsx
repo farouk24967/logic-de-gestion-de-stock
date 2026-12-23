@@ -23,7 +23,7 @@ export default function SettingsPage() {
   }
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const file = (e.target as HTMLInputElement).files?.[0]
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
@@ -34,7 +34,7 @@ export default function SettingsPage() {
   }
 
   const handleProfilePic = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const file = (e.target as HTMLInputElement).files?.[0]
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => setProfilePic(reader.result as string)
@@ -110,8 +110,8 @@ export default function SettingsPage() {
                 const input = document.createElement("input")
                 input.type = "file"
                 input.accept = "image/*"
-                input.onchange = (e: any) => {
-                  const file = e.target.files?.[0]
+                input.onchange = (e) => {
+                  const file = (e.target as HTMLInputElement).files?.[0]
                   if (file) {
                     const reader = new FileReader()
                     reader.onload = () => setForm({ ...form, logo: reader.result as string })
@@ -253,7 +253,7 @@ export default function SettingsPage() {
                   if (k?.startsWith("app_data_")) userKeys.push(k)
                 }
                 userKeys.forEach((k) => {
-                  try { (data as any)[k] = JSON.parse(localStorage.getItem(k) || "{}") } catch {}
+                  try { (data as unknown as Record<string, unknown>)[k] = JSON.parse(localStorage.getItem(k) || "{}") } catch {}
                 })
                 const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
                 const url = URL.createObjectURL(blob)
@@ -269,8 +269,8 @@ export default function SettingsPage() {
                 const input = document.createElement("input")
                 input.type = "file"
                 input.accept = ".json"
-                input.onchange = (e: any) => {
-                  const file = e.target.files?.[0]
+                input.onchange = (e) => {
+                  const file = (e.target as HTMLInputElement).files?.[0]
                   if (!file) return
                   const reader = new FileReader()
                   reader.onload = () => {

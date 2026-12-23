@@ -7,7 +7,9 @@ import { localdbGet, localdbSave, localdbDelete, enqueueSyncRequest, drainSyncQu
 declare global {
   interface Window {
     electronStorage?: {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       get: (key: string) => Promise<any>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       set: (key: string, data: any) => Promise<boolean>
       remove: (key: string) => Promise<boolean>
       keys: () => Promise<string[]>
@@ -27,6 +29,7 @@ async function syncFromFileToLocal(key: string) {
   } catch {}
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function saveToBoth(key: string, value: any) {
   localStorage.setItem(key, JSON.stringify(value))
   if (isElectron) {

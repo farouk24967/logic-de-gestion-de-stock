@@ -10,8 +10,9 @@ import {
   CheckCircle, UtensilsCrossed, Sofa, Globe, Warehouse, Factory,
   Activity, Server, Hash
 } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 
-const ENTRIES: { key: keyof ReturnType<typeof useData.getState>; label: string; icon: any; color: string }[] = [
+const ENTRIES: { key: keyof ReturnType<typeof useData.getState>; label: string; icon: LucideIcon; color: string }[] = [
   { key: "products", label: "Produits", icon: Package, color: "text-blue-500" },
   { key: "categories", label: "Catégories", icon: Tag, color: "text-purple-500" },
   { key: "customers", label: "Clients", icon: Users, color: "text-green-500" },
@@ -40,12 +41,12 @@ export default function DatabasePage() {
   const [expandedSection, setExpandedSection] = useState<string | null>(null)
 
   const count = (key: string) => {
-    const v = (data as any)[key]
+    const v = (data as unknown as Record<string, unknown>)[key]
     return Array.isArray(v) ? v.length : 0
   }
 
   const exportAll = () => {
-    const exportData: Record<string, any> = {
+    const exportData: Record<string, unknown> = {
       users: JSON.parse(localStorage.getItem("app_users") || "[]"),
       passwords: JSON.parse(localStorage.getItem("app_passwords") || "{}"),
       currentUser: JSON.parse(localStorage.getItem("app_current_user") || "null"),
@@ -68,8 +69,8 @@ export default function DatabasePage() {
     const input = document.createElement("input")
     input.type = "file"
     input.accept = ".json"
-    input.onchange = (e: any) => {
-      const file = e.target.files?.[0]
+    input.onchange = (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0]
       if (!file) return
       const reader = new FileReader()
       reader.onload = () => {
@@ -155,7 +156,7 @@ export default function DatabasePage() {
       </div>
 
       {ENTRIES.map((entry) => {
-        const items = (data as any)[entry.key]
+        const items = (data as unknown as Record<string, unknown>)[entry.key]
         const isArray = Array.isArray(items)
         const isExpanded = expandedSection === entry.key
         if (!isArray) return null
@@ -183,8 +184,8 @@ export default function DatabasePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/50">
-                      {items.slice(0, 50).map((item: any, idx: number) => (
-                        <tr key={item.id || idx} className="hover:bg-muted/30">
+                      {(items as Record<string, unknown>[]).slice(0, 50).map((item, idx) => (
+                        <tr key={String(item.id ?? idx)} className="hover:bg-muted/30">
                           {Object.keys(items[0]).slice(0, 6).map((field) => (
                             <td key={field} className="px-4 py-2 truncate max-w-[150px]">
                               {typeof item[field] === "object" && item[field] !== null

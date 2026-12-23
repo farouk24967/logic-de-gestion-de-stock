@@ -31,6 +31,7 @@ export default function StockagePage() {
   const [msg, setMsg] = useState("")
 
   const load = useCallback(async () => { setLoading(true); setQ(await fetchQuota()); setLoading(false) }, [])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- chargement au montage, pas de boucle de rendu
   useEffect(() => { load(); getPushState().then(setPush) }, [load])
 
   // Détail par type de données (mesuré sur les données de l'appareil, proche de ce qui est stocké en ligne)
@@ -91,7 +92,7 @@ export default function StockagePage() {
         <CardHeader><CardTitle className="text-base flex items-center gap-2">{push === "on" ? <Bell size={18} className="text-green-600" /> : <BellOff size={18} />} Alertes sur ce téléphone</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {push === "unsupported" ? (
-            <p className="text-sm text-muted-foreground">Ce navigateur ne gère pas les notifications. Sur iPhone : ouvrez le site dans Safari, appuyez sur Partager puis « Sur l'écran d'accueil », et ouvrez l'application depuis l'icône.</p>
+            <p className="text-sm text-muted-foreground">Ce navigateur ne gère pas les notifications. Sur iPhone : ouvrez le site dans Safari, appuyez sur Partager puis « Sur l&apos;écran d&apos;accueil », et ouvrez l&apos;application depuis l&apos;icône.</p>
           ) : push === "denied" ? (
             <p className="text-sm text-muted-foreground">Les notifications sont bloquées. Autorisez-les dans les réglages du navigateur pour ce site, puis revenez ici.</p>
           ) : (
@@ -107,7 +108,7 @@ export default function StockagePage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Ce qui occupe votre espace</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          {rows.list.length === 0 && <p className="text-sm text-muted-foreground">Aucune donnée pour l'instant.</p>}
+          {rows.list.length === 0 && <p className="text-sm text-muted-foreground">Aucune donnée pour l&apos;instant.</p>}
           {rows.list.map((r) => {
             const share = rows.total ? (r.size / rows.total) * 100 : 0
             return (
@@ -130,7 +131,7 @@ export default function StockagePage() {
           {rows.imgs > rows.total * 0.25 && <p>• Les images de produits pèsent lourd : retirez-les ou remplacez-les par des images plus petites dans <Link href="/products" className="text-primary hover:underline">Produits</Link>.</p>}
           <p>• Supprimez les produits archivés ou inutiles et les anciennes ventes que vous avez déjà exportées.</p>
           <p>• Exportez vos données en Excel avant de supprimer, pour les garder.</p>
-          <p>• Besoin de plus d'espace ? Contactez l'administrateur pour augmenter votre limite.</p>
+          <p>• Besoin de plus d&apos;espace ? Contactez l&apos;administrateur pour augmenter votre limite.</p>
         </CardContent>
       </Card>
     </div>
