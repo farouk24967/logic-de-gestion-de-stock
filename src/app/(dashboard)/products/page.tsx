@@ -8,8 +8,10 @@ import { Input } from "@/components/ui/input"
 import { useData, Product } from "@/lib/store"
 import { generateProductQRDataUrl } from "@/lib/utils"
 import { CameraScanner } from "@/components/camera-scanner"
+import { compressImage } from "@/lib/image"
+import { lookupBarcode, decodeBarcodeFromPhoto, displayName } from "@/lib/smartscan"
 import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
-import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon } from "lucide-react"
+import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon, Sparkles, Loader2 } from "lucide-react"
 
 function fmtDZD(n: number) {
   return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
@@ -39,6 +41,10 @@ export default function ProductsPage() {
   const [qrLoading, setQrLoading] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
   const [scanNote, setScanNote] = useState("")
+  const [smartOpen, setSmartOpen] = useState(false)
+  const [smartMode, setSmartMode] = useState<"choice" | "camera">("choice")
+  const [smartBusy, setSmartBusy] = useState("")
+  const photoRef = useRef<HTMLInputElement>(null)
 
   const openQr = async (product: Product) => {
     setQrProduct(product)
@@ -124,6 +130,57 @@ export default function ProductsPage() {
     openEdit(created, "Nouveau produit ajouté automatiquement. Complétez le nom, le prix et le stock, puis enregistrez.")
   }
 
+  // Smart Scan : reconnaît le produit (code-barres) et préremplit la fiche ; le commerçant vérifie et valide.
+  const smartFinish = async (code: string, photo?: File) => {
+    const state = useData.getState()
+    const scan = parseScan(code)
+    const existing = scan.raw ? findProductByScan(state.products, scan) : undefined
+    if (existing) {
+      setSmartOpen(false)
+      openEdit(existing, `Produit déjà enregistré : « ${existing.name} ».`)
+      return
+    }
+    setSmartBusy("Recherche du produit…")
+    const info = scan.barcode && !scan.extra ? await lookupBarcode(scan.barcode) : null
+    const base = buildProductFromScan(scan, state.getNextProductId(), state.generateSku(info?.category || ""))
+    let image = info?.image || ""
+    if (!image && photo) {
+      try { image = await compressImage(photo) } catch { /* photo illisible : on continue sans image */ }
+    }
+    const filled: Product = info
+      ? { ...base, name: displayName(info), category: info.category || base.category, image, images: image ? [image] : [], barcode: info.barcode, notes: info.brand ? `Marque : ${info.brand}` : "" }
+      : { ...base, image, images: image ? [image] : [] }
+    setSmartBusy("")
+    setSmartOpen(false)
+    playBeep("ok")
+    openEdit(
+      filled,
+      info
+        ? `Reconnu via ${info.source} : vérifiez le nom et la catégorie, puis indiquez le prix et le stock.`
+        : "Produit non reconnu automatiquement : complétez la fiche, puis enregistrez."
+    )
+  }
+
+  const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+    setSmartBusy("Analyse de la photo…")
+    const code = await decodeBarcodeFromPhoto(file)
+    if (code) await smartFinish(code, file)
+    else {
+      setSmartBusy("")
+      setSmartOpen(false)
+      let image = ""
+      try { image = await compressImage(file) } catch { /* ignoré */ }
+      const state = useData.getState()
+      openEdit(
+        { ...emptyProduct(state.getNextProductId()), sku: state.generateSku(""), image, images: image ? [image] : [] },
+        "Aucun code-barres lisible sur la photo : elle sert d'image du produit. Complétez la fiche, ou scannez le code-barres."
+      )
+    }
+  }
+
   const duplicateProduct = (p: Product) => {
     const id = Date.now()
     const dup = { ...emptyProduct(id), name: p.name + " (copie)", sku: generateSku(p.category), category: p.category, cost_price: p.cost_price, selling_price: p.selling_price }
@@ -139,15 +196,16 @@ export default function ProductsPage() {
     setEditing(null)
   }
 
-  const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file || !editing) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      const url = reader.result as string
-      setEditing({ ...editing, image: url, images: [...editing.images, url] })
+    try {
+      const url = await compressImage(file)
+      setEditing((cur) => (cur ? { ...cur, image: cur.image || url, images: [...cur.images, url] } : cur))
+    } catch {
+      alert("Image illisible.")
     }
-    reader.readAsDataURL(file)
   }
 
   const addImageUrl = () => {
@@ -267,9 +325,28 @@ export default function ProductsPage() {
           <Button variant="outline" size="sm" onClick={importCsv} className="gap-1"><Upload size={14} />Import</Button>
           <Button variant="outline" size="sm" onClick={exportCsv} className="gap-1"><Download size={14} />Export</Button>
           <Button variant="outline" onClick={() => setScanOpen((v) => !v)} className="gap-2"><Camera size={16} />{scanOpen ? "Fermer le scan" : "Scanner"}</Button>
+          <Button variant="outline" onClick={() => { setSmartMode("choice"); setSmartOpen(true) }} className="gap-2"><Sparkles size={16} />Smart Scan</Button>
           <Button onClick={openAdd} className="gap-2"><Plus size={16} />Ajouter</Button>
         </div>
       </div>
+
+      <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhoto} />
+      <Dialog open={smartOpen} onOpenChange={(o) => { if (!smartBusy) setSmartOpen(o) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Sparkles size={18} />Smart Scan</DialogTitle></DialogHeader>
+          {smartBusy ? (
+            <div className="flex items-center gap-3 py-6 justify-center text-sm"><Loader2 className="animate-spin" size={18} />{smartBusy}</div>
+          ) : smartMode === "camera" ? (
+            <CameraScanner onScan={(c) => smartFinish(c)} onClose={() => setSmartMode("choice")} className="mx-auto" />
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">Scannez un code-barres ou photographiez le produit : la fiche est préremplie, vous vérifiez et validez.</p>
+              <Button className="w-full gap-2" onClick={() => setSmartMode("camera")}><Camera size={16} />Scanner le code-barres</Button>
+              <Button variant="outline" className="w-full gap-2" onClick={() => photoRef.current?.click()}><Image size={16} />Prendre / choisir une photo</Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {scanOpen && (
         <Card className="bg-card/50">
@@ -439,7 +516,7 @@ export default function ProductsPage() {
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Status</label>
-                    <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as any })}
+                    <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as typeof editing.status })}
                       className="w-full h-9 px-3 text-sm rounded-md border bg-background/50 focus:outline-none focus:ring-1 focus:ring-primary">
                       <option value="active">Actif</option>
                       <option value="draft">Brouillon</option>

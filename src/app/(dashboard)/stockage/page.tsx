@@ -9,6 +9,7 @@ import { getPushState, enablePush, disablePush, PushState } from "@/lib/push"
 import { useT } from "@/lib/i18n"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { recompressDataUrl } from "@/lib/image"
 
 const LABELS: Record<string, [string, string]> = {
   products: ["Produits", "/products"], customers: ["Clients", "/customers"], suppliers: ["Fournisseurs", "/suppliers"],
@@ -46,6 +47,25 @@ export default function StockagePage() {
   const pct = q?.pourcent ?? 0
   const level = quotaLevel(pct)
   const reste = q ? Math.max(0, q.limite - q.utilise) : 0
+
+  const [optim, setOptim] = useState("")
+  const optimiser = async () => {
+    setOptim("Optimisation en cours…")
+    const { products, updateProduct } = useData.getState()
+    let before = 0
+    let after = 0
+    for (const p of products) {
+      const all = [p.image, ...(p.images || [])].filter((x): x is string => !!x && x.startsWith("data:"))
+      if (all.length === 0) continue
+      const cache = new Map<string, string>()
+      for (const u of new Set(all)) cache.set(u, await recompressDataUrl(u))
+      const map = (u: string) => cache.get(u) ?? u
+      before += all.reduce((n, u) => n + u.length, 0)
+      after += all.reduce((n, u) => n + map(u).length, 0)
+      if (cache.size > 0) updateProduct({ ...p, image: p.image ? map(p.image) : p.image, images: (p.images || []).map(map) })
+    }
+    setOptim(before > after ? `✅ ${fmtSize(before - after)} libérés.` : "Vos images sont déjà optimisées.")
+  }
 
   const toggle = async () => {
     setMsg("")
@@ -120,7 +140,12 @@ export default function StockagePage() {
               </div>
             )
           })}
-          {rows.imgs > 0 && <p className="text-xs text-muted-foreground pt-2">Dont images de produits : {fmtSize(rows.imgs)}.</p>}
+          {rows.imgs > 0 && (
+            <div className="flex items-center justify-between gap-3 flex-wrap pt-2">
+              <p className="text-xs text-muted-foreground">Dont images de produits : {fmtSize(rows.imgs)}. {optim}</p>
+              <Button size="sm" variant="outline" onClick={optimiser} disabled={optim.startsWith("Optimisation")}>Optimiser les images</Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
