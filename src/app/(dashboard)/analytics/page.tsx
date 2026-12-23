@@ -3,6 +3,7 @@
 import { useData } from "@/lib/store"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useMemo } from "react"
+import { SalesPeriods } from "@/components/sales-periods"
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -121,6 +122,8 @@ export default function AnalyticsPage() {
         <h2 className="text-3xl font-bold tracking-tight">Analyses & Statistiques</h2>
         <p className="text-muted-foreground mt-1">Visualisez tous vos indicateurs clés en un coup d&apos;œil</p>
       </div>
+
+      <SalesPeriods />
 
       {/* 5 - KPI Cards: Produits en rupture ou stock faible */}
       <Card className="bg-card/50">
