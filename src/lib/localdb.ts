@@ -48,6 +48,7 @@ function openDB(): Promise<IDBDatabase> {
 }
 
 /** Lire les données d'un utilisateur depuis IndexedDB */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function localdbGet(userId: string): Promise<any | null> {
   try {
     const db = await openDB()
@@ -85,8 +86,8 @@ export async function localdbGet(userId: string): Promise<any | null> {
     }
   }
 }
-
 /** Sauvegarder les données d'un utilisateur dans IndexedDB */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function localdbSave(userId: string, data: any): Promise<void> {
   // Toujours écrire dans localStorage aussi (compatibilité Electron)
   try {

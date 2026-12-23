@@ -116,7 +116,7 @@ export default function CouponsPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Type</label>
-                  <select value={editing.type} onChange={(e) => setEditing({ ...editing, type: e.target.value as any })}
+                  <select value={editing.type} onChange={(e) => setEditing({ ...editing, type: e.target.value as typeof editing.type })}
                     className="w-full h-9 px-3 text-sm rounded-md border bg-background/50">
                     <option value="percentage">Pourcentage (%)</option>
                     <option value="fixed">Montant fixe (DA)</option>

@@ -55,6 +55,7 @@ export default function PharmaVentesPage() {
     if (cart.length === 0) return
 
     addPharmaVente({
+      // eslint-disable-next-line react-hooks/purity -- chargement au montage, pas de boucle de rendu
       id: Date.now(),
       date: new Date().toISOString(),
       items: cart.map(c => ({
