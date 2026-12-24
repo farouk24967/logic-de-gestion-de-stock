@@ -1,0 +1,6 @@
+-- ===== V4 : catalogue partagé code-barres -> nom (Smart Scan) =====
+-- Déjà appliquée sur le projet Supabase. Alimenté par les produits ajoutés par tous les clients
+-- (code-barres, nom, catégorie : aucun prix, stock ni donnée personnelle). Ne compte pas dans le quota des clients.
+-- Tables : catalogue_produits (barcode, nom, categorie, votes), catalogue_contributeurs (1 contribution par compte et par code).
+-- RPC : catalogue_chercher(p_barcode) -> nom le plus voté ; catalogue_contribuer(p_barcode, p_nom, p_categorie).
+-- Accès uniquement via ces fonctions (RLS activée, aucun droit direct).

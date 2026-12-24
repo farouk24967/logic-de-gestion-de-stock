@@ -1,4 +1,5 @@
 import { Html5Qrcode } from "html5-qrcode"
+import { supabase } from "./supabase"
 
 export type SmartInfo = {
   barcode: string
@@ -83,10 +84,30 @@ const FETCHERS: Fetcher[] = [
   fromUpcItemDb,
 ]
 
-/** Cherche le code-barres dans toutes les bases (alimentaire, beauté, livres, produits divers). Null si inconnu ou hors ligne. */
+/** Catalogue partagé entre tous les clients (produits locaux absents des bases ouvertes). */
+async function lookupShared(barcode: string): Promise<SmartInfo | null> {
+  if (!supabase) return null
+  try {
+    const { data, error } = await supabase.rpc("catalogue_chercher", { p_barcode: barcode })
+    const row = Array.isArray(data) ? data[0] : data
+    if (error || !row?.nom) return null
+    return { barcode, name: String(row.nom), brand: "", quantity: "", category: String(row.categorie ?? ""), image: "", source: "Catalogue partagé" }
+  } catch { return null }
+}
+
+/** Partage un produit nouvellement ajouté (code-barres + nom + catégorie, sans prix ni stock) avec les autres clients. */
+export function contribuerCatalogue(code: string, name: string, category: string): void {
+  const barcode = code.replace(/\D/g, "")
+  if (!supabase || barcode.length < 8 || barcode.length > 14 || name.trim().length < 2) return
+  void Promise.resolve(supabase.rpc("catalogue_contribuer", { p_barcode: barcode, p_nom: name.trim().slice(0, 120), p_categorie: category.trim().slice(0, 60) })).catch(() => {})
+}
+
+/** Cherche le code-barres : catalogue partagé, puis toutes les bases (alimentaire, beauté, livres, produits divers). Null si inconnu ou hors ligne. */
 export async function lookupBarcode(code: string, timeoutMs = 5000): Promise<SmartInfo | null> {
   const barcode = code.replace(/\D/g, "")
   if (barcode.length < 8 || barcode.length > 14) return null
+  const shared = await lookupShared(barcode)
+  if (shared) return shared
   for (const fetcher of FETCHERS) {
     try {
       const info = await fetcher(barcode, timeoutMs)

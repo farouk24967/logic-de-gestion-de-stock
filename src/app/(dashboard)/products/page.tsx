@@ -9,7 +9,7 @@ import { useData, Product } from "@/lib/store"
 import { generateProductQRDataUrl } from "@/lib/utils"
 import { CameraScanner } from "@/components/camera-scanner"
 import { compressImage } from "@/lib/image"
-import { lookupBarcode, decodeBarcodeFromPhoto, displayName } from "@/lib/smartscan"
+import { lookupBarcode, decodeBarcodeFromPhoto, displayName, contribuerCatalogue } from "@/lib/smartscan"
 import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
 import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon, Sparkles, Loader2 } from "lucide-react"
 
@@ -191,7 +191,10 @@ export default function ProductsPage() {
     if (!editing) return
     const exists = products.find((p) => p.id === editing.id)
     if (exists) updateProduct(editing)
-    else addProduct(editing)
+    else {
+      addProduct(editing)
+      contribuerCatalogue(editing.barcode, editing.name, editing.category)
+    }
     setDialogOpen(false)
     setEditing(null)
   }
