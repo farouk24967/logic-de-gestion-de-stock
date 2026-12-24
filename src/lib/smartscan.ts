@@ -12,12 +12,6 @@ export type SmartInfo = {
   source: string
 }
 
-const SOURCES = [
-  ["Open Food Facts", "https://world.openfoodfacts.org"],
-  ["Open Beauty Facts", "https://world.openbeautyfacts.org"],
-  ["Open Products Facts", "https://world.openproductsfacts.org"],
-] as const
-
 type OffProduct = Record<string, unknown>
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "")
 
@@ -37,6 +31,59 @@ export function parseOff(barcode: string, p: OffProduct, source: string): SmartI
   }
 }
 
+async function getJson(url: string, timeoutMs: number): Promise<unknown> {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { signal: ctl.signal })
+    return res.ok ? await res.json() : null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+type Fetcher = (barcode: string, timeoutMs: number) => Promise<SmartInfo | null>
+
+const fromOpenFacts = (source: string, base: string): Fetcher => async (barcode, t) => {
+  const fields = "product_name,product_name_fr,generic_name,generic_name_fr,brands,quantity,categories,image_front_small_url,image_front_url,image_url"
+  const json = (await getJson(`${base}/api/v2/product/${barcode}.json?fields=${fields}`, t)) as { status?: number; product?: OffProduct } | null
+  return json?.status === 1 && json.product ? parseOff(barcode, json.product, source) : null
+}
+
+/** Livres (ISBN 978/979) : Open Library. */
+export function parseOpenLibrary(barcode: string, json: unknown): SmartInfo | null {
+  const book = (json as Record<string, Record<string, unknown>> | null)?.[`ISBN:${barcode}`]
+  const title = str(book?.title)
+  if (!book || !title) return null
+  const authors = Array.isArray(book.authors) ? (book.authors as { name?: string }[]).map((a) => a.name).filter(Boolean).join(", ") : ""
+  const cover = book.cover as { medium?: string; small?: string } | undefined
+  return { barcode, name: title, brand: authors, quantity: "", category: "Livres", image: cover?.medium || cover?.small || "", source: "Open Library" }
+}
+const fromOpenLibrary: Fetcher = async (barcode, t) => {
+  if (!/^97[89]/.test(barcode)) return null
+  return parseOpenLibrary(barcode, await getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${barcode}&format=json&jscmd=data`, t))
+}
+
+/** Tous produits (électronique, vêtements, jouets, outils, maison…) : UPCitemdb (offre gratuite limitée). */
+export function parseUpcItemDb(barcode: string, json: unknown): SmartInfo | null {
+  const item = (json as { items?: Record<string, unknown>[] } | null)?.items?.[0]
+  const name = str(item?.title)
+  if (!item || !name) return null
+  const images = Array.isArray(item.images) ? (item.images as unknown[]).map(str).filter((u) => u.startsWith("https://")) : []
+  const category = str(item.category).split(">").pop()?.trim() ?? ""
+  return { barcode, name, brand: str(item.brand), quantity: "", category, image: images[0] ?? "", source: "UPCitemdb" }
+}
+const fromUpcItemDb: Fetcher = async (barcode, t) =>
+  parseUpcItemDb(barcode, await getJson(`https://api.upcitemdb.com/prod/trial/lookup?upc=${barcode}`, t))
+
+const FETCHERS: Fetcher[] = [
+  fromOpenLibrary,
+  fromOpenFacts("Open Food Facts", "https://world.openfoodfacts.org"),
+  fromOpenFacts("Open Beauty Facts", "https://world.openbeautyfacts.org"),
+  fromOpenFacts("Open Products Facts", "https://world.openproductsfacts.org"),
+  fromUpcItemDb,
+]
+
 /** Catalogue partagé entre tous les clients (produits locaux absents des bases ouvertes). */
 async function lookupShared(barcode: string): Promise<SmartInfo | null> {
   if (!supabase) return null
@@ -55,26 +102,18 @@ export function contribuerCatalogue(code: string, name: string, category: string
   void Promise.resolve(supabase.rpc("catalogue_contribuer", { p_barcode: barcode, p_nom: name.trim().slice(0, 120), p_categorie: category.trim().slice(0, 60) })).catch(() => {})
 }
 
-/** Cherche le code-barres : catalogue partagé, puis bases ouvertes. Renvoie null si inconnu ou hors ligne. */
-export async function lookupBarcode(code: string, timeoutMs = 6000): Promise<SmartInfo | null> {
+/** Cherche le code-barres : catalogue partagé, puis toutes les bases (alimentaire, beauté, livres, produits divers). Null si inconnu ou hors ligne. */
+export async function lookupBarcode(code: string, timeoutMs = 5000): Promise<SmartInfo | null> {
   const barcode = code.replace(/\D/g, "")
   if (barcode.length < 8 || barcode.length > 14) return null
   const shared = await lookupShared(barcode)
   if (shared) return shared
-  for (const [source, base] of SOURCES) {
+  for (const fetcher of FETCHERS) {
     try {
-      const ctl = new AbortController()
-      const timer = setTimeout(() => ctl.abort(), timeoutMs)
-      const res = await fetch(`${base}/api/v2/product/${barcode}.json?fields=product_name,product_name_fr,generic_name,generic_name_fr,brands,quantity,categories,image_front_small_url,image_front_url,image_url`, { signal: ctl.signal })
-      clearTimeout(timer)
-      if (!res.ok) continue
-      const json = (await res.json()) as { status?: number; product?: OffProduct }
-      if (json.status === 1 && json.product) {
-        const info = parseOff(barcode, json.product, source)
-        if (info) return info
-      }
+      const info = await fetcher(barcode, timeoutMs)
+      if (info) return info
     } catch {
-      // réseau indisponible ou délai dépassé : on essaie la base suivante
+      // réseau indisponible, délai dépassé ou CORS : on essaie la base suivante
     }
   }
   return null
@@ -100,6 +139,7 @@ export async function decodeBarcodeFromPhoto(file: File): Promise<string | null>
 
 /** Nom affiché : « Marque Produit Quantité » sans doublon. */
 export function displayName(i: SmartInfo): string {
+  if (i.source === "Open Library") return i.name
   const base = i.brand && !i.name.toLowerCase().includes(i.brand.toLowerCase()) ? `${i.brand} ${i.name}` : i.name
   return i.quantity && !base.toLowerCase().includes(i.quantity.toLowerCase()) ? `${base} ${i.quantity}` : base
 }
