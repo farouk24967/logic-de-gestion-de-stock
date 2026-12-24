@@ -1,5 +1,6 @@
 import { Html5Qrcode } from "html5-qrcode"
 import { supabase } from "./supabase"
+import { compressImage } from "./image"
 
 export type SmartInfo = {
   barcode: string
@@ -106,9 +107,11 @@ export function contribuerCatalogue(code: string, name: string, category: string
 export async function lookupBarcode(code: string, timeoutMs = 5000): Promise<SmartInfo | null> {
   const barcode = code.replace(/\D/g, "")
   if (barcode.length < 8 || barcode.length > 14) return null
-  const shared = await lookupShared(barcode)
+  const started = Date.now()
+  const shared = await withTimeout(lookupShared(barcode), 4000)
   if (shared) return shared
   for (const fetcher of FETCHERS) {
+    if (Date.now() - started > 15000) break // jamais plus de ~15 s d'attente
     try {
       const info = await fetcher(barcode, timeoutMs)
       if (info) return info
@@ -119,15 +122,38 @@ export async function lookupBarcode(code: string, timeoutMs = 5000): Promise<Sma
   return null
 }
 
-/** Lit un code-barres / QR directement sur une photo. */
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
+  Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))])
+
+/** Lit un code-barres / QR sur une photo. Ne bloque jamais : photo réduite, détecteur natif d'abord, délai maximum. */
 export async function decodeBarcodeFromPhoto(file: File): Promise<string | null> {
+  // Une photo de téléphone (12 Mpx) décodée telle quelle fige l'appli : on la réduit d'abord.
+  let small: Blob = file
+  try {
+    small = await (await fetch(await compressImage(file, 1280, 0.9))).blob()
+  } catch {
+    /* on garde l'original */
+  }
+
+  const Detector = (globalThis as unknown as { BarcodeDetector?: new (o?: object) => { detect: (i: ImageBitmap) => Promise<{ rawValue: string }[]> } }).BarcodeDetector
+  if (Detector) {
+    try {
+      const bmp = await createImageBitmap(small)
+      const found = await withTimeout(new Detector().detect(bmp), 4000)
+      bmp.close()
+      if (found?.[0]?.rawValue) return found[0].rawValue.trim()
+    } catch {
+      /* détecteur indisponible : on passe à la bibliothèque */
+    }
+  }
+
   const host = document.createElement("div")
   host.id = `smartscan-${Date.now()}`
   host.style.display = "none"
   document.body.appendChild(host)
   try {
     const scanner = new Html5Qrcode(host.id, false)
-    const text = await scanner.scanFile(file, false)
+    const text = await withTimeout(scanner.scanFile(new File([small], "photo.jpg", { type: "image/jpeg" }), false), 6000)
     scanner.clear()
     return text?.trim() || null
   } catch {

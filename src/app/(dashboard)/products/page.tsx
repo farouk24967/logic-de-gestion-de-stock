@@ -161,24 +161,30 @@ export default function ProductsPage() {
     )
   }
 
+  const openBlank = (image: string, note: string) => {
+    const state = useData.getState()
+    setSmartBusy("")
+    setSmartOpen(false)
+    openEdit({ ...emptyProduct(state.getNextProductId()), sku: state.generateSku(""), image, images: image ? [image] : [] }, note)
+  }
+
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ""
     if (!file) return
     setSmartBusy("Analyse de la photo…")
-    const code = await decodeBarcodeFromPhoto(file)
-    if (code) await smartFinish(code, file)
-    else {
-      setSmartBusy("")
-      setSmartOpen(false)
-      let image = ""
-      try { image = await compressImage(file) } catch { /* ignoré */ }
-      const state = useData.getState()
-      openEdit(
-        { ...emptyProduct(state.getNextProductId()), sku: state.generateSku(""), image, images: image ? [image] : [] },
-        "Aucun code-barres lisible sur la photo : elle sert d'image du produit. Complétez la fiche, ou scannez le code-barres."
-      )
+    let image = ""
+    try {
+      const code = await decodeBarcodeFromPhoto(file)
+      if (code) {
+        await smartFinish(code, file)
+        return
+      }
+      image = await compressImage(file)
+    } catch {
+      /* quoi qu'il arrive, on ouvre la fiche : jamais de blocage */
     }
+    openBlank(image, "Aucun code-barres lisible sur la photo : elle sert d'image du produit. Complétez le nom, le prix et le stock.")
   }
 
   const duplicateProduct = (p: Product) => {
@@ -345,7 +351,8 @@ export default function ProductsPage() {
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">Scannez un code-barres ou photographiez le produit : la fiche est préremplie, vous vérifiez et validez.</p>
               <Button className="w-full gap-2" onClick={() => setSmartMode("camera")}><Camera size={16} />Scanner le code-barres</Button>
-              <Button variant="outline" className="w-full gap-2" onClick={() => photoRef.current?.click()}><Image size={16} />Prendre / choisir une photo</Button>
+              <Button variant="outline" className="w-full gap-2" onClick={() => photoRef.current?.click()}><Image size={16} />Photographier le produit (sans code)</Button>
+              <Button variant="ghost" className="w-full" onClick={() => openBlank("", "Saisissez les informations du produit.")}>Saisir à la main</Button>
             </div>
           )}
         </DialogContent>
