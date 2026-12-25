@@ -317,7 +317,7 @@ const EMPTY_DATA: UserData = {
     { id: 3, name: "Alimentation", description: "Produits alimentaires", color: "#22c55e" },
     { id: 4, name: "Accessoires", description: "Accessoires divers", color: "#f59e0b" },
   ], expenses: [], coupons: [], notifications: [],
-  settings: { ...DEFAULT_SETTINGS },
+  settings: { ...DEFAULT_SETTINGS, onboarded: false },
   nextProductId: 1,
   menuItems: [], tables: [],
   ecomChannels: [], reorderRules: [],

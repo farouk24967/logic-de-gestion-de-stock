@@ -46,6 +46,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [restoreSession])
 
   useEffect(() => {
+    // Première connexion : page de bienvenue (une seule fois, car le réglage est ensuite enregistré)
+    if (!storageReady || loading || !user) return
+    if (data.settings?.onboarded === false && pathname !== "/bienvenue") router.replace("/bienvenue")
+  }, [storageReady, loading, user, data.settings, pathname, router])
+
+  useEffect(() => {
     if (!storageReady || loading) return
     if (!user) {
       window.location.href = "/login"

@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money"
 "use client"
 
 import { useState } from "react"
@@ -9,7 +10,7 @@ import { Users, Star, Search, Mail, Phone, Plus, Edit3, Trash2 } from "lucide-re
 import { useData, Customer } from "@/lib/store"
 
 function fmtDZD(n: number) {
-  return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
+  return formatMoney(n, 2)
 }
 
 const emptyCustomer = () => ({

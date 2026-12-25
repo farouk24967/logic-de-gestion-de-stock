@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money"
 "use client"
 
 import { useState } from "react"
@@ -9,7 +10,7 @@ import { useData, Coupon } from "@/lib/store"
 import { Plus, Edit3, Trash2, Tag, Percent, Search } from "lucide-react"
 
 function fmtDZD(n: number) {
-  return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
+  return formatMoney(n, 2)
 }
 
 export default function CouponsPage() {

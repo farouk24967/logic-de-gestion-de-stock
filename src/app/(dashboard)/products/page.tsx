@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money"
 "use client"
 
 import { useState, useRef } from "react"
@@ -14,7 +15,7 @@ import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/
 import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon, Sparkles, Loader2 } from "lucide-react"
 
 function fmtDZD(n: number) {
-  return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
+  return formatMoney(n, 2)
 }
 
 function emptyProduct(id: number): Product {

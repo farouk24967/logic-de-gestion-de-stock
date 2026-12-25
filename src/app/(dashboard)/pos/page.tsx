@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money"
 "use client"
 
 import { useState, useMemo, useRef, useEffect } from "react"
@@ -16,7 +17,7 @@ import { printInvoice } from "@/lib/invoice"
 import { useLang } from "@/lib/i18n"
 
 function fmtDZD(n: number) {
-  return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
+  return formatMoney(n, 2)
 }
 
 type CartItem = {

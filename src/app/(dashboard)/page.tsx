@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money"
 "use client"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -6,7 +7,7 @@ import { DollarSign, Package, ShoppingCart, TrendingUp, Users, Truck, AlertTrian
 import { useMemo } from "react"
 
 function fmtDZD(n: number) {
-  return n.toLocaleString("fr-DZ", { style: "currency", currency: "DZD", minimumFractionDigits: 2 })
+  return formatMoney(n, 2)
 }
 
 export default function DashboardPage() {
