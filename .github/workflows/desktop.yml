@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+    branches: [master]
+    paths: [".github/workflows/desktop.yml"]
 
 permissions:
   contents: write
@@ -22,8 +24,9 @@ jobs:
         run: npm run build
         env:
           STATIC_EXPORT: "1"
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # URL et clé « anon » : publiques par conception (déjà visibles dans le site), protégées par les règles RLS
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://ghehczrlefnjrpgodmtt.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdoZWhjenJsZWZuanJwZ29kbXR0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0NTgwMDgsImV4cCI6MjA5NzAzNDAwOH0.w89wenVBIVPDWvRGIXMBxQ1KTaPNthtpGQtd6AGfBhQ' }}
       - name: Construire l'installateur Windows
         run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
