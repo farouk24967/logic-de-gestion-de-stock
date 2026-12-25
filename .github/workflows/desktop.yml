@@ -38,3 +38,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist-electron/*.exe
+# relance 1798188900
