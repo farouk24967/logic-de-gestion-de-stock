@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import { supabase, isSupabaseConfigured, fetchUserData, saveUserDataToSupabase, startTokenRefresh } from "./supabase"
+import { supabase, isSupabaseConfigured, fetchUserData, fetchRemoteStamp, saveUserDataToSupabase, startTokenRefresh } from "./supabase"
 import { localdbGet, localdbSave, localdbDelete, enqueueSyncRequest, drainSyncQueue } from "./localdb"
 
 declare global {
@@ -419,6 +419,9 @@ function debouncedSyncToSupabase(userId: string, data: UserData) {
   }, 1000)
 }
 
+// Dernière version serveur déjà fusionnée (évite de retélécharger si rien n'a changé)
+let lastRemoteStamp: string | null = null
+
 // ─── Merge bidirectionnel local ↔ Supabase ────────────────────────────────────
 
 function mergeUserData(local: UserData, remote: UserData): UserData {
@@ -498,21 +501,28 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
 // ─── Listener online/offline ───────────────────────────────────────────────────
 
 if (typeof window !== 'undefined') {
+  let syncing = false
   const syncNow = async () => {
     const { user } = useAuth.getState();
-    if (!user) return;
-    
-    // Vider la queue hors-ligne et pousser vers Supabase
-    if (isSupabaseConfigured && navigator.onLine) {
-      const pendingUsers = await drainSyncQueue();
-      if (pendingUsers.includes(user.id) || pendingUsers.length === 0) {
-        // Recharger depuis Supabase et merger
-        useData.getState().loadUserData(user.id);
-      } else {
-        useData.getState().loadUserData(user.id);
-      }
+    if (!user || syncing || !isSupabaseConfigured || !navigator.onLine) return;
+    syncing = true;
+    try {
+      // Vider la queue hors-ligne (envoi des changements faits sans connexion)
+      const pending = await drainSyncQueue();
+      // Ne retélécharger que si l'autre appareil a modifié quelque chose
+      const stamp = await fetchRemoteStamp(user.id);
+      if (stamp && stamp === lastRemoteStamp && pending.length === 0) return;
+      await useData.getState().loadUserData(user.id);
+    } finally {
+      syncing = false;
     }
   };
+
+  // Retour sur l'application (changement d'onglet, réveil du téléphone) → sync immédiate
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') setTimeout(syncNow, 300);
+  });
+  window.addEventListener('focus', () => setTimeout(syncNow, 300));
 
   // Quand on revient en ligne → sync immédiate
   window.addEventListener('online', () => {
@@ -651,10 +661,14 @@ export const useData = create<DataState>((set, get) => ({
 
     // 2. Si en ligne, récupérer depuis Supabase et merger
     if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
+      const stamp = await fetchRemoteStamp(userId);
       const remoteData = await fetchUserData(userId);
       if (remoteData) {
-        const merged = localData
-          ? mergeUserData(localData, remoteData)
+        // Relire le stockage local APRÈS le téléchargement : une modification faite pendant l'attente ne doit pas être écrasée.
+        const freshLocal = (await loadUserDataFromStorage(userId)) ?? localData;
+        lastRemoteStamp = stamp;
+        const merged = freshLocal
+          ? mergeUserData(freshLocal, remoteData)
           : { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...remoteData };
 
         const initialized = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...merged };
@@ -662,7 +676,7 @@ export const useData = create<DataState>((set, get) => ({
         set({ ...initialized });
         
         // Pousser le merge vers Supabase si les données locales étaient plus récentes
-        if (localData && (localData.lastSync || 0) > (remoteData.lastSync || 0)) {
+        if (freshLocal && (freshLocal.lastSync || 0) > (remoteData.lastSync || 0)) {
           saveUserDataToSupabase(userId, initialized).catch(() => {});
         }
         return;
