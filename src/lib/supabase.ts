@@ -55,6 +55,17 @@ export async function fetchUserData(userId: string): Promise<any | null> {
   }
 }
 
+/** Date de dernière modification côté serveur (requête minuscule : évite de retélécharger toutes les données). */
+export async function fetchRemoteStamp(userId: string): Promise<string | null> {
+  if (!supabase || !isOnline()) return null
+  try {
+    const { data, error } = await supabase.from("user_data").select("updated_at").eq("user_id", userId).maybeSingle()
+    return error ? null : (data?.updated_at ?? null)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Sauvegarde les données d'un utilisateur dans Supabase.
  * Ne fait rien si hors-ligne (les données restent dans IndexedDB).
