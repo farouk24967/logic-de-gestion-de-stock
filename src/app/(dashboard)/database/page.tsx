@@ -4,11 +4,13 @@ import { useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { useAuth, useData } from "@/lib/store"
+import { localdbSave } from "@/lib/localdb"
+import { resetAccountData } from "@/lib/account-reset"
 import {
   Package, Users, Truck, Briefcase, ShoppingCart, FileText, Tag,
   TrendingDown, Percent, Bell, Download, Upload, AlertTriangle,
   CheckCircle, UtensilsCrossed, Sofa, Globe, Warehouse, Factory,
-  Activity, Server, Hash
+  Activity, Server, Hash, RotateCcw
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -39,6 +41,10 @@ export default function DatabasePage() {
   const [importStatus, setImportStatus] = useState<"idle" | "success" | "error">("idle")
   const [importMsg, setImportMsg] = useState("")
   const [expandedSection, setExpandedSection] = useState<string | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetText, setResetText] = useState("")
+  const [resetBusy, setResetBusy] = useState(false)
+  const [resetMsg, setResetMsg] = useState("")
 
   const count = (key: string) => {
     const v = (data as unknown as Record<string, unknown>)[key]
@@ -83,6 +89,8 @@ export default function DatabasePage() {
           Object.keys(d).forEach((k) => {
             if (k.startsWith("app_data_")) localStorage.setItem(k, JSON.stringify(d[k]))
           })
+          const mine = d[`app_data_${user?.id}`] ?? Object.keys(d).filter((k) => k.startsWith("app_data_")).map((k) => d[k])[0]
+          if (user?.id && mine) void localdbSave(user.id, mine)
           setImportStatus("success")
           setImportMsg("Données importées avec succès ! Rechargement...")
           setTimeout(() => window.location.href = "/", 1500)
@@ -95,6 +103,19 @@ export default function DatabasePage() {
       reader.readAsText(file)
     }
     input.click()
+  }
+
+  const doReset = async () => {
+    if (!user || resetText !== "REINITIALISER") return
+    setResetBusy(true); setResetMsg("")
+    try {
+      await resetAccountData(user.id)
+      setResetOpen(false); setResetText("")
+      setResetMsg("Compte réinitialisé : toutes les données de ce compte ont été effacées, sur cet appareil et sur le serveur.")
+    } catch (e) {
+      setResetMsg(e instanceof Error ? e.message : "Erreur pendant la réinitialisation.")
+    }
+    setResetBusy(false)
   }
 
   const totalItems = ENTRIES.reduce((sum, e) => sum + count(e.key), 0)
@@ -223,6 +244,29 @@ export default function DatabasePage() {
               <Download size={16} /> Exporter
             </Button>
           </div>
+        </CardContent>
+      </Card>
+      <Card className="border-red-500/50">
+        <CardHeader><CardTitle className="text-base text-red-600">Réinitialiser ce compte</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            Efface toutes les données de ce compte (produits, ventes, clients, etc.), sur cet appareil et sur le serveur.
+            Le compte et les paramètres de la boutique restent. Cette action est définitive : exportez d&apos;abord une sauvegarde.
+            Connexion Internet nécessaire.
+          </p>
+          {resetMsg && <p className="text-sm">{resetMsg}</p>}
+          {!resetOpen ? (
+            <Button variant="destructive" className="gap-2" disabled={resetBusy} onClick={() => setResetOpen(true)}><RotateCcw size={16} /> Réinitialiser…</Button>
+          ) : (
+            <div className="space-y-2">
+              <p>Pour confirmer, tapez <b>REINITIALISER</b> :</p>
+              <input className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" value={resetText} onChange={(e) => setResetText(e.target.value)} placeholder="REINITIALISER" />
+              <div className="flex gap-2 flex-wrap">
+                <Button variant="destructive" disabled={resetBusy || resetText !== "REINITIALISER"} onClick={doReset}>Effacer toutes les données</Button>
+                <Button variant="outline" disabled={resetBusy} onClick={() => { setResetOpen(false); setResetText("") }}>Annuler</Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
