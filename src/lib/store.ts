@@ -353,7 +353,7 @@ async function saveUserDataToStorage(userId: string, data: UserData) {
 
   // 2. Si en ligne → Supabase immédiatement
   if (isSupabaseConfigured && supabase && typeof navigator !== "undefined" && navigator.onLine) {
-    saveUserDataToSupabase(userId, data).catch(() => {})
+    pushSafely(userId, data).catch(() => {})
   } else if (isSupabaseConfigured) {
     // Hors-ligne → enregistrer dans la queue
     enqueueSyncRequest(userId).catch(() => {})
@@ -412,7 +412,7 @@ function debouncedSyncToSupabase(userId: string, data: UserData) {
   if (syncTimer) clearTimeout(syncTimer)
   syncTimer = setTimeout(() => {
     if (typeof navigator !== "undefined" && navigator.onLine) {
-      saveUserDataToSupabase(userId, data).catch(() => {})
+      pushSafely(userId, data).catch(() => {})
     } else {
       enqueueSyncRequest(userId).catch(() => {})
     }
@@ -496,6 +496,49 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
   }
 
   return merged;
+}
+
+/** Vrai si la version fusionnée contient du neuf par rapport au serveur (à lui renvoyer). */
+function differsFromRemote(merged: UserData, remote: UserData): boolean {
+  const m = merged as unknown as Record<string, unknown>
+  const r = remote as unknown as Record<string, unknown>
+  const newest = (a: unknown[]) => a.reduce<number>((mx, x) => Math.max(mx, (x as { _updatedAt?: number })._updatedAt || 0), 0)
+  for (const k of Object.keys(m)) {
+    const a = m[k]
+    if (!Array.isArray(a)) continue
+    const b = Array.isArray(r[k]) ? (r[k] as unknown[]) : []
+    if (a.length !== b.length || newest(a) !== newest(b)) return true
+  }
+  return false
+}
+
+const sameStamp = (a: string | null | undefined, b: string | null) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime()
+
+let pushChain: Promise<unknown> = Promise.resolve()
+
+/**
+ * Envoi SANS écrasement : l'ancien envoi remplaçait tout le fichier serveur par les données locales,
+ * donc un appareil pas encore à jour (ex. téléphone vide) effaçait les produits créés sur l'autre.
+ * Maintenant : si le serveur a changé depuis notre dernière fusion, on fusionne d'abord, puis on envoie.
+ */
+function pushSafely(userId: string, data: UserData): Promise<void> {
+  const run = async () => {
+    if (!isSupabaseConfigured || !supabase) return
+    const stamp = await fetchRemoteStamp(userId)
+    if (stamp === undefined) throw new Error("serveur injoignable : rien n'est envoyé")
+    let toPush = data
+    if (stamp !== null && !sameStamp(stamp, lastRemoteStamp)) {
+      const remote = await fetchUserData(userId)
+      if (!remote) throw new Error("lecture du serveur impossible : rien n'est envoyé")
+      toPush = mergeUserData(data, remote)
+      await localdbSave(userId, toPush)
+      useData.setState({ ...toPush })
+    }
+    const sent = new Date().toISOString()
+    if (await saveUserDataToSupabase(userId, toPush, sent)) lastRemoteStamp = sent
+  }
+  pushChain = pushChain.then(run, run)
+  return pushChain as Promise<void>
 }
 
 // ─── Listener online/offline ───────────────────────────────────────────────────
@@ -666,7 +709,7 @@ export const useData = create<DataState>((set, get) => ({
       if (remoteData) {
         // Relire le stockage local APRÈS le téléchargement : une modification faite pendant l'attente ne doit pas être écrasée.
         const freshLocal = (await loadUserDataFromStorage(userId)) ?? localData;
-        lastRemoteStamp = stamp;
+        lastRemoteStamp = stamp ?? null;
         const merged = freshLocal
           ? mergeUserData(freshLocal, remoteData)
           : { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...remoteData };
@@ -676,8 +719,8 @@ export const useData = create<DataState>((set, get) => ({
         set({ ...initialized });
         
         // Pousser le merge vers Supabase si les données locales étaient plus récentes
-        if (freshLocal && (freshLocal.lastSync || 0) > (remoteData.lastSync || 0)) {
-          saveUserDataToSupabase(userId, initialized).catch(() => {});
+        if (freshLocal && ((freshLocal.lastSync || 0) > (remoteData.lastSync || 0) || differsFromRemote(initialized as UserData, remoteData))) {
+          pushSafely(userId, initialized).catch(() => {});
         }
         return;
       }

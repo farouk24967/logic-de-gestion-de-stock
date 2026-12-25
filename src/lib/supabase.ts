@@ -55,14 +55,18 @@ export async function fetchUserData(userId: string): Promise<any | null> {
   }
 }
 
-/** Date de dernière modification côté serveur (requête minuscule : évite de retélécharger toutes les données). */
-export async function fetchRemoteStamp(userId: string): Promise<string | null> {
-  if (!supabase || !isOnline()) return null
+/**
+ * Date de dernière modification côté serveur (requête minuscule).
+ * Renvoie null s'il n'y a pas encore de ligne, et undefined en cas d'erreur (hors ligne, session pas prête…).
+ */
+export async function fetchRemoteStamp(userId: string): Promise<string | null | undefined> {
+  if (!supabase || !isOnline()) return undefined
   try {
     const { data, error } = await supabase.from("user_data").select("updated_at").eq("user_id", userId).maybeSingle()
-    return error ? null : (data?.updated_at ?? null)
+    if (error) return undefined
+    return data?.updated_at ?? null
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -73,12 +77,13 @@ export async function fetchRemoteStamp(userId: string): Promise<string | null> {
 export async function saveUserDataToSupabase(
   userId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data: any
+  data: any,
+  stamp: string = new Date().toISOString()
 ): Promise<boolean> {
   if (!supabase || !isOnline()) return false
   try {
     const { error } = await supabase.from("user_data").upsert(
-      { user_id: userId, data, updated_at: new Date().toISOString() },
+      { user_id: userId, data, updated_at: stamp },
       { onConflict: "user_id" }
     )
     if (error && /QUOTA_DEPASSE/.test(error.message || "") && typeof window !== "undefined") {
