@@ -4,6 +4,7 @@ import { useState, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { CategoryPicker } from "@/components/category-picker"
 import { useAuth, useData, StoreSettings, FEATURES, featureOn } from "@/lib/store"
 import { Package, User, Camera, Globe, Mail, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
 
@@ -182,6 +183,15 @@ export default function SettingsPage() {
                 </button>
               )
             })}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Mes catégories</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CategoryPicker onApplied={() => setForm((f) => ({ ...f, categoriesChosen: true }))} />
           </CardContent>
         </Card>
 
