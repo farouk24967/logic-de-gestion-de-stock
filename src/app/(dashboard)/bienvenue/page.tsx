@@ -21,7 +21,7 @@ export default function BienvenuePage() {
   const [name, setName] = useState(settings.storeName === "Mon Magasin" ? "" : settings.storeName)
   const [currency, setCurrency] = useState(settings.currency || "DZD")
   const [ids, setIds] = useState<string[]>([])
-  const toggle = (id: string) => setIds((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
+  const choose = (id: string) => setIds([id]) // un seul type de commerce, choisi une fois
   const plan = combine(ids)
 
   const skip = () => {
@@ -95,12 +95,12 @@ export default function BienvenuePage() {
 
           {step === 1 && (
             <div className="space-y-3">
-              <Label className="text-base">Quel est votre type de commerce ? <span className="text-muted-foreground font-normal">(un ou plusieurs)</span></Label>
+              <Label className="text-base">Quel est votre type de commerce ? <span className="text-muted-foreground font-normal">(un seul choix)</span></Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {PRESETS.map((p) => {
                   const on = ids.includes(p.id)
                   return (
-                    <button key={p.id} type="button" onClick={() => toggle(p.id)}
+                    <button key={p.id} type="button" onClick={() => choose(p.id)}
                       className={`relative flex items-center gap-4 p-4 rounded-2xl border text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${on ? "border-primary bg-primary/5 ring-2 ring-primary" : "hover:bg-muted/40"}`}>
                       <span className="text-3xl shrink-0">{p.emoji}</span>
                       <span className="min-w-0">
