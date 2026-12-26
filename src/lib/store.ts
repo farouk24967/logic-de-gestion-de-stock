@@ -1,6 +1,7 @@
 "use client"
 
 import { create } from "zustand"
+import type { ProductKind } from "./product-kinds"
 import { supabase, isSupabaseConfigured, fetchUserData, fetchRemoteStamp, saveUserDataToSupabase, startTokenRefresh } from "./supabase"
 import { localdbGet, localdbSave, localdbDelete, enqueueSyncRequest, drainSyncQueue } from "./localdb"
 
@@ -86,6 +87,8 @@ export type Product = {
   status: "active" | "draft" | "archived"
   /** Date de péremption (AAAA-MM-JJ) et numéro de lot, optionnels */
   expiry?: string; lot?: string
+  /** Type de produit (vêtements, chaussures, aliment, voiture, moto…) et ses informations propres */
+  kind?: ProductKind; attrs?: Record<string, string>
 }
 
 /** Mouvement de crédit/dette : montant > 0 = on augmente ce qui est dû, < 0 = paiement reçu/effectué */
