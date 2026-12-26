@@ -30,9 +30,9 @@ function serveStatic(dir) {
   return http.createServer((req, res) => {
     try {
       let url = req.url.split("?")[0].split("#")[0]
+      try { url = decodeURIComponent(url) } catch { /* URL non décodable : on garde telle quelle */ }
 
-      let filePath = path.join(dir, url === "/" ? "index.html" : url)
-      filePath = path.normalize(filePath)
+      let filePath = path.normalize(path.join(dir, url))
 
       if (!filePath.startsWith(dir)) {
         res.writeHead(403)
@@ -40,22 +40,20 @@ function serveStatic(dir) {
         return
       }
 
-      const ext = path.extname(filePath)
-      const hasExtension = ext !== ""
-
-      try {
-        const stat = fs.statSync(filePath)
-        if (stat.isDirectory()) throw new Error("is directory")
-      } catch {
-        if (!hasExtension) {
-          const htmlPath = path.join(dir, url + ".html")
-          if (fs.existsSync(htmlPath)) {
-            filePath = htmlPath
-          } else {
-            filePath = path.join(dir, "index.html")
-          }
+      // Export statique Next (trailingSlash) : /login est un DOSSIER contenant index.html.
+      // L'ancien code renvoyait alors la page d'accueil pour /login et pour tous ses fichiers : page blanche.
+      const exists = (f) => { try { return fs.statSync(f).isFile() } catch { return false } }
+      if (!exists(filePath)) {
+        const candidates = [path.join(filePath, "index.html"), filePath + ".html"]
+        const found = candidates.find(exists)
+        if (found) {
+          filePath = found
+        } else if (path.extname(filePath) === "") {
+          filePath = path.join(dir, "index.html") // route inconnue : on laisse l'application gérer
         } else {
-          filePath = path.join(dir, "index.html")
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" })
+          res.end("Not found")
+          return
         }
       }
 
