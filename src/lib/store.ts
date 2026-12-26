@@ -235,7 +235,15 @@ export type StoreSettings = {
   facebook: string; instagram: string; tiktok: string; twitter: string
   whatsapp: string
   businessType: BusinessType
+  /** Métiers activés (plusieurs possibles : commerce + restaurant + entrepôt…). Absent = seulement businessType. */
+  modules?: BusinessType[]
   onboarded: boolean
+}
+
+/** Le module de ce métier est-il activé ? (commerce, restaurant, e-commerce, logistique, industriel, pharmacie) */
+export function hasModule(s: Pick<StoreSettings, "businessType" | "modules"> | undefined, t: BusinessType): boolean {
+  if (!s) return false
+  return s.businessType === t || !!s.modules?.includes(t)
 }
 
 type UserData = {
@@ -1271,3 +1279,19 @@ export const useData = create<DataState>((set, get) => ({
     set((s) => ({ pharmaVentes: [...s.pharmaVentes, v] }))
   },
 }))
+
+/** Vrai quand les données du compte sont chargées (local + serveur) : évite d'agir sur l'état vide initial. */
+export const useDataReady = create<{ ready: boolean }>(() => ({ ready: false }))
+{
+  const original = useData.getState().loadUserData
+  useData.setState({
+    loadUserData: async (userId: string) => {
+      useDataReady.setState({ ready: false })
+      try {
+        await original(userId)
+      } finally {
+        useDataReady.setState({ ready: true })
+      }
+    },
+  })
+}

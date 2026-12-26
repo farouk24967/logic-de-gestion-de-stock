@@ -1,5 +1,6 @@
-import { formatMoney } from "@/lib/money"
 "use client"
+
+import { formatMoney } from "@/lib/money"
 
 import { useData } from "@/lib/store"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
