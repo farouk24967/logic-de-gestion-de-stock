@@ -4,7 +4,7 @@ import { useState, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useAuth, useData, StoreSettings } from "@/lib/store"
+import { useAuth, useData, StoreSettings, FEATURES, featureOn } from "@/lib/store"
 import { Package, User, Camera, Globe, Mail, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
 
 export default function SettingsPage() {
@@ -161,6 +161,30 @@ export default function SettingsPage() {
         </Card>
 
         {/* Business Type */}
+        <Card className="bg-card/50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Check className="h-5 w-5 text-primary" />Options du logiciel</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-sm text-muted-foreground mb-2">Activez ou masquez des fonctions. Vos données ne sont jamais supprimées en désactivant une option.</p>
+            {FEATURES.map((f) => {
+              const on = featureOn(form, f.key)
+              return (
+                <button key={f.key} type="button" onClick={() => setForm({ ...form, features: { ...form.features, [f.key]: !on } })}
+                  className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border text-left hover:bg-muted/50">
+                  <span>
+                    <span className="block text-sm font-medium">{f.label}</span>
+                    <span className="block text-xs text-muted-foreground">{f.desc}</span>
+                  </span>
+                  <span className={`shrink-0 h-6 w-11 rounded-full p-0.5 transition-colors ${on ? "bg-primary" : "bg-muted"}`}>
+                    <span className={`block h-5 w-5 rounded-full bg-white transition-transform ${on ? "translate-x-5" : ""}`} />
+                  </span>
+                </button>
+              )
+            })}
+          </CardContent>
+        </Card>
+
         <Card className="bg-card/50">
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Type d&apos;activité</CardTitle>

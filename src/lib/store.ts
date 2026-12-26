@@ -84,19 +84,28 @@ export type Product = {
   cost_price: number; selling_price: number; stock: number; min_stock: number
   image: string; images: string[]; notes: string; tags: string[]
   status: "active" | "draft" | "archived"
+  /** Date de péremption (AAAA-MM-JJ) et numéro de lot, optionnels */
+  expiry?: string; lot?: string
 }
+
+/** Mouvement de crédit/dette : montant > 0 = on augmente ce qui est dû, < 0 = paiement reçu/effectué */
+export type LedgerEntry = { id: number; date: string; amount: number; note: string }
 
 export type Customer = {
   _updatedAt?: number;
   id: number; name: string; email: string; phone: string; address: string
   points: number; orders: number; lastPurchase: string; spent: number
   notes: string
+  /** Crédit client : ce que le client nous doit */
+  balance?: number; ledger?: LedgerEntry[]
 }
 
 export type Supplier = {
   _updatedAt?: number;
   id: number; name: string; contact: string; email: string
   phone: string; address: string; notes: string
+  /** Dette fournisseur : ce que nous lui devons */
+  balance?: number; ledger?: LedgerEntry[]
 }
 
 export type Employee = {
@@ -237,8 +246,20 @@ export type StoreSettings = {
   businessType: BusinessType
   /** Métiers activés (plusieurs possibles : commerce + restaurant + entrepôt…). Absent = seulement businessType. */
   modules?: BusinessType[]
+  /** Options activables (absent = activé) */
+  features?: Partial<Record<FeatureKey, boolean>>
   onboarded: boolean
 }
+
+export type FeatureKey = "etiquettes" | "credits" | "peremption" | "inventaire" | "aide"
+export const FEATURES: { key: FeatureKey; label: string; desc: string }[] = [
+  { key: "etiquettes", label: "Codes-barres et étiquettes", desc: "Génération de codes-barres et impression d'étiquettes" },
+  { key: "credits", label: "Crédits clients et dettes fournisseurs", desc: "Suivi de ce que vos clients vous doivent et de ce que vous devez" },
+  { key: "peremption", label: "Dates de péremption", desc: "Alertes des produits périmés ou bientôt périmés" },
+  { key: "inventaire", label: "Inventaire de stock", desc: "Comptage physique et correction des écarts" },
+  { key: "aide", label: "Support et formation", desc: "Guides pas à pas et contact du support" },
+]
+export const featureOn = (s: Pick<StoreSettings, "features"> | undefined, k: FeatureKey) => s?.features?.[k] !== false
 
 /** Le module de ce métier est-il activé ? (commerce, restaurant, e-commerce, logistique, industriel, pharmacie) */
 export function hasModule(s: Pick<StoreSettings, "businessType" | "modules"> | undefined, t: BusinessType): boolean {
