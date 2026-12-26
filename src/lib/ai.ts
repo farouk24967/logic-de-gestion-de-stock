@@ -72,7 +72,7 @@ function parseNumber(raw: string): number {
 
 const NUM = String.raw`(\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?)`
 
-function ean13(used: Set<string>): string {
+export function ean13(used: Set<string>): string {
   for (let tries = 0; tries < 50; tries++) {
     const d = [6, 1, 3, ...Array.from({ length: 9 }, () => Math.floor(Math.random() * 10))] // 613 = préfixe GS1 Algérie
     const sum = d.reduce((a, x, i) => a + x * (i % 2 ? 3 : 1), 0)

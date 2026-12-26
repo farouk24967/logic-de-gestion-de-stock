@@ -8,11 +8,11 @@ import {
   Briefcase, FileText, LogOut, Tag, Percent, Bell,
   TrendingDown, Sparkles, UtensilsCrossed, Sofa, Globe, Warehouse,
   Factory, Barcode, BarChart3, Pill, Activity, Receipt, Menu, Database,
-  Languages, ShieldCheck, UserPlus, HardDrive
+  Languages, ShieldCheck, UserPlus, HardDrive, Printer, Wallet, CalendarClock, ClipboardCheck, LifeBuoy
 } from "lucide-react"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
-import { useAuth, useData, initStorage, hasModule, useDataReady } from "@/lib/store"
+import { useAuth, useData, initStorage, hasModule, useDataReady, featureOn } from "@/lib/store"
 import { SyncStatusIndicator } from "@/components/sync-status"
 import { PharmaAlertsBanner } from "@/components/pharma-alerts"
 import { QuotaWatcher } from "@/components/quota-watcher"
@@ -103,6 +103,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <NavItem href="/products" icon={<Package size={20} />} label={t("Produits")} active={pathname === "/products"} badge={outOfStock.length > 0 ? outOfStock.length.toString() : undefined} />
           <NavItem href="/categories" icon={<Tag size={20} />} label={t("Catégories")} active={pathname === "/categories"} />
           <NavItem href="/inventory" icon={<FileText size={20} />} label={t("Stock")} active={pathname === "/inventory"} badge={lowStock.length > 0 ? lowStock.length.toString() : undefined} />
+          {featureOn(settings, "inventaire") && <NavItem href="/inventaire" icon={<ClipboardCheck size={20} />} label={t("Inventaire")} active={pathname === "/inventaire"} />}
+          {featureOn(settings, "peremption") && <NavItem href="/peremption" icon={<CalendarClock size={20} />} label={t("Péremption")} active={pathname === "/peremption"} />}
+          {featureOn(settings, "etiquettes") && <NavItem href="/etiquettes" icon={<Printer size={20} />} label={t("Étiquettes")} active={pathname === "/etiquettes"} />}
 
           {hasModule(settings, "restaurant") && (
             <>
@@ -148,11 +151,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
           <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Finances")}</p>
           <NavItem href="/expenses" icon={<TrendingDown size={20} />} label={t("Dépenses")} active={pathname === "/expenses"} />
+          {featureOn(settings, "credits") && <NavItem href="/credits" icon={<Wallet size={20} />} label={t("Crédits & dettes")} active={pathname === "/credits"} />}
 
           <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("CRM")}</p>
           <NavItem href="/customers" icon={<Users size={20} />} label={t("Clients")} active={pathname === "/customers"} />
           <NavItem href="/suppliers" icon={<Truck size={20} />} label={t("Fournisseurs")} active={pathname === "/suppliers"} />
           {!blockedPaths.includes("/employees") && <NavItem href="/employees" icon={<Briefcase size={20} />} label={t("Employés")} active={pathname === "/employees"} />}
+          {featureOn(settings, "aide") && <NavItem href="/aide" icon={<LifeBuoy size={20} />} label={t("Aide & formation")} active={pathname === "/aide"} />}
           <NavItem href="/stockage" icon={<HardDrive size={20} />} label={t("Stockage")} active={pathname === "/stockage"} />
           {role === "proprietaire" && <NavItem href="/equipe" icon={<UserPlus size={20} />} label={t("Équipe")} active={pathname === "/equipe"} />}
           {user.isAdmin && <NavItem href="/admin" icon={<ShieldCheck size={20} />} label={t("Administration")} active={pathname === "/admin"} />}
