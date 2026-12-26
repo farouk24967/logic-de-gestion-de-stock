@@ -251,6 +251,8 @@ export type StoreSettings = {
   modules?: BusinessType[]
   /** Options activables (absent = activé) */
   features?: Partial<Record<FeatureKey, boolean>>
+  /** Le commerçant a choisi ses catégories : plus aucune catégorie n'est créée automatiquement */
+  categoriesChosen?: boolean
   onboarded: boolean
 }
 
