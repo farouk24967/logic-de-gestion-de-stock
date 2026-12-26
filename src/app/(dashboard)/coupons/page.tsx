@@ -1,5 +1,6 @@
-import { formatMoney } from "@/lib/money"
 "use client"
+
+import { formatMoney } from "@/lib/money"
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"

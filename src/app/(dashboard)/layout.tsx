@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
-import { useAuth, useData, initStorage } from "@/lib/store"
+import { useAuth, useData, initStorage, hasModule, useDataReady } from "@/lib/store"
 import { SyncStatusIndicator } from "@/components/sync-status"
 import { PharmaAlertsBanner } from "@/components/pharma-alerts"
 import { QuotaWatcher } from "@/components/quota-watcher"
@@ -45,11 +45,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     })
   }, [restoreSession])
 
+  const dataReady = useDataReady((s) => s.ready)
   useEffect(() => {
     // Première connexion : page de bienvenue (une seule fois, car le réglage est ensuite enregistré)
-    if (!storageReady || loading || !user) return
-    if (data.settings?.onboarded === false && pathname !== "/bienvenue") router.replace("/bienvenue")
-  }, [storageReady, loading, user, data.settings, pathname, router])
+    if (!storageReady || loading || !user || !dataReady) return
+    // Seulement pour un compte vraiment vide : un appareil qui n'a pas encore récupéré ses données ne doit pas être renvoyé ici
+    const empty = data.products.length === 0 && data.sales.length === 0
+    if (data.settings?.onboarded === false && empty && pathname !== "/bienvenue") router.replace("/bienvenue")
+  }, [storageReady, loading, user, dataReady, data.settings, data.products.length, data.sales.length, pathname, router])
 
   useEffect(() => {
     if (!storageReady || loading) return
@@ -101,7 +104,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <NavItem href="/categories" icon={<Tag size={20} />} label={t("Catégories")} active={pathname === "/categories"} />
           <NavItem href="/inventory" icon={<FileText size={20} />} label={t("Stock")} active={pathname === "/inventory"} badge={lowStock.length > 0 ? lowStock.length.toString() : undefined} />
 
-          {settings.businessType === "restaurant" && (
+          {hasModule(settings, "restaurant") && (
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Restaurant")}</p>
               <NavItem href="/menu" icon={<UtensilsCrossed size={20} />} label={t("Menu / Carte")} active={pathname === "/menu"} />
@@ -109,28 +112,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </>
           )}
 
-          {settings.businessType === "ecommerce" && (
+          {hasModule(settings, "ecommerce") && (
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("E-commerce")}</p>
               <NavItem href="/channels" icon={<Globe size={20} />} label={t("Canaux de vente")} active={pathname === "/channels"} />
             </>
           )}
 
-          {settings.businessType === "logistics" && (
+          {hasModule(settings, "logistics") && (
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Logistique")}</p>
               <NavItem href="/warehouses" icon={<Warehouse size={20} />} label={t("Entrepôts")} active={pathname === "/warehouses"} />
             </>
           )}
 
-          {settings.businessType === "industrial" && (
+          {hasModule(settings, "industrial") && (
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Industriel")}</p>
               <NavItem href="/industrial" icon={<Factory size={20} />} label={t("Production")} active={pathname === "/industrial"} />
             </>
           )}
 
-          {settings.businessType === "pharma" && (
+          {hasModule(settings, "pharma") && (
             <>
               <p className="px-4 pt-4 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("Pharmacie")}</p>
               <NavItem href="/pharma" icon={<Activity size={20} />} label={t("Tableau de Bord")} active={pathname === "/pharma"} />
@@ -244,7 +247,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         <QuotaWatcher />
-        {settings.businessType === "pharma" && <PharmaAlertsBanner />}
+        {hasModule(settings, "pharma") && <PharmaAlertsBanner />}
         <div className="flex-1 overflow-auto p-6">{children}</div>
       </main>
     </div>

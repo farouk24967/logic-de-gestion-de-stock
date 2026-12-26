@@ -166,7 +166,7 @@ export default function SettingsPage() {
             <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Type d&apos;activité</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground mb-4">Sélectionnez votre type de commerce pour adapter les fonctionnalités.</p>
+            <p className="text-sm text-muted-foreground mb-4">Activez un ou plusieurs métiers : leurs modules apparaissent dans tout le logiciel (menu, restaurant, entrepôts, pharmacie…).</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
                 { type: "retail" as const, label: "Commerce", icon: ShoppingBag, desc: "Stock classique, POS" },
@@ -177,9 +177,14 @@ export default function SettingsPage() {
                 { type: "pharma" as const, label: "Pharmacie", icon: Pill, desc: "Médicaments, Lots" },
               ].map((bt) => {
                 const Icon = bt.icon
-                const selected = form.businessType === bt.type
+                const active = form.modules?.length ? form.modules : [form.businessType]
+                const selected = active.includes(bt.type)
                 return (
-                  <button key={bt.type} type="button" onClick={() => setForm({ ...form, businessType: bt.type })}
+                  <button key={bt.type} type="button" onClick={() => {
+                    const next = selected ? active.filter((x) => x !== bt.type) : [...active, bt.type]
+                    if (next.length === 0) return // au moins un métier
+                    setForm({ ...form, modules: next, businessType: next[0] })
+                  }}
                     className={`flex flex-col items-center gap-2 p-4 rounded-xl border text-center transition-all cursor-pointer ${
                       selected ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50"
                     }`}>
