@@ -47,12 +47,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const dataReady = useDataReady((s) => s.ready)
   useEffect(() => {
-    // Première connexion : page de bienvenue (une seule fois, car le réglage est ensuite enregistré)
+    // Première connexion de chaque compte propriétaire : page de bienvenue (une seule fois, le réglage est ensuite enregistré)
     if (!storageReady || loading || !user || !dataReady) return
-    // Seulement pour un compte vraiment vide : un appareil qui n'a pas encore récupéré ses données ne doit pas être renvoyé ici
-    const empty = data.products.length === 0 && data.sales.length === 0
-    if (data.settings?.onboarded === false && empty && pathname !== "/bienvenue") router.replace("/bienvenue")
-  }, [storageReady, loading, user, dataReady, data.settings, data.products.length, data.sales.length, pathname, router])
+    if ((user.role ?? "proprietaire") !== "proprietaire") return
+    if (data.settings && data.settings.welcomed !== true && pathname !== "/bienvenue") router.replace("/bienvenue")
+  }, [storageReady, loading, user, dataReady, data.settings, pathname, router])
 
   useEffect(() => {
     if (!storageReady || loading) return

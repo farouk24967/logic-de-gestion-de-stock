@@ -253,6 +253,8 @@ export type StoreSettings = {
   features?: Partial<Record<FeatureKey, boolean>>
   /** Le commerçant a choisi ses catégories : plus aucune catégorie n'est créée automatiquement */
   categoriesChosen?: boolean
+  /** Page de bienvenue déjà passée (ou ignorée) */
+  welcomed?: boolean
   onboarded: boolean
 }
 
@@ -707,11 +709,21 @@ export const useAuth = create<AuthState>((set, get) => ({
 }))
 
 /** Mutation sync : lit IndexedDB, applique la mutation, sauvegarde partout */
-async function withSync(userId: string, mutate: (data: UserData) => void) {
-  const rawData = await loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
-  const data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...rawData }
-  mutate(data)
-  await saveUserDataToStorage(userId, data)
+// Les écritures sont mises en file d'attente : chaque modification repart des données
+// déjà enregistrées par la précédente. Sans cela, plusieurs modifications lancées en même temps
+// lisent la même copie, et la dernière écriture efface les autres.
+let writeQueue: Promise<void> = Promise.resolve()
+
+function withSync(userId: string, mutate: (data: UserData) => void): Promise<void> {
+  const run = async () => {
+    const rawData = await loadUserDataFromStorage(userId) || JSON.parse(JSON.stringify(EMPTY_DATA))
+    const data = { ...JSON.parse(JSON.stringify(EMPTY_DATA)), ...rawData }
+    mutate(data)
+    await saveUserDataToStorage(userId, data)
+  }
+  const next = writeQueue.then(run, run)
+  writeQueue = next.catch(() => {})
+  return next
 }
 
 // ─── Data Store ────────────────────────────────────────────────────────────────
