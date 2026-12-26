@@ -11,6 +11,8 @@ import { useData, Product } from "@/lib/store"
 import { generateProductQRDataUrl } from "@/lib/utils"
 import { CameraScanner } from "@/components/camera-scanner"
 import { compressImage } from "@/lib/image"
+import { KindFields } from "@/components/kind-fields"
+import { KINDS, kindDef, kindSummary } from "@/lib/product-kinds"
 import { lookupBarcode, decodeBarcodeFromPhoto, displayName, contribuerCatalogue } from "@/lib/smartscan"
 import { parseScan, findProductByScan, buildProductFromScan, playBeep } from "@/lib/scan"
 import { Plus, Search, Edit3, Trash2, Package, Image, Copy, Upload, Download, X, Camera, QrCode, Printer, Download as DownloadIcon, Sparkles, Loader2 } from "lucide-react"
@@ -32,6 +34,7 @@ export default function ProductsPage() {
   const [imageUrl, setImageUrl] = useState("")
   const [tagInput, setTagInput] = useState("")
   const [filterCategory, setFilterCategory] = useState("")
+  const [filterKind, setFilterKind] = useState("")
   const [filterStatus, setFilterStatus] = useState("")
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [bulkDialog, setBulkDialog] = useState(false)
@@ -91,7 +94,8 @@ export default function ProductsPage() {
       p.barcode.toLowerCase().includes(search.toLowerCase())
     const matchesCategory = !filterCategory || p.category === filterCategory
     const matchesStatus = !filterStatus || p.status === filterStatus
-    return matchesSearch && matchesCategory && matchesStatus
+    const matchesKind = !filterKind || (p.kind || "general") === filterKind
+    return matchesSearch && matchesCategory && matchesStatus && matchesKind
   })
 
   const lowStock = products.filter((p) => p.stock > 0 && p.stock <= p.min_stock)
@@ -150,7 +154,7 @@ export default function ProductsPage() {
       try { image = await compressImage(photo) } catch { /* photo illisible : on continue sans image */ }
     }
     const filled: Product = info
-      ? { ...base, name: displayName(info), category: info.category || base.category, image, images: image ? [image] : [], barcode: info.barcode, notes: info.brand ? `Marque : ${info.brand}` : "" }
+      ? { ...base, kind: info.source.includes("Food") ? "aliment" as const : undefined, name: displayName(info), category: info.category || base.category, image, images: image ? [image] : [], barcode: info.barcode, notes: info.brand ? `Marque : ${info.brand}` : "" }
       : { ...base, image, images: image ? [image] : [] }
     setSmartBusy("")
     setSmartOpen(false)
@@ -191,7 +195,7 @@ export default function ProductsPage() {
 
   const duplicateProduct = (p: Product) => {
     const id = Date.now()
-    const dup = { ...emptyProduct(id), name: p.name + " (copie)", sku: generateSku(p.category), category: p.category, cost_price: p.cost_price, selling_price: p.selling_price }
+    const dup = { ...emptyProduct(id), name: p.name + " (copie)", sku: generateSku(p.category), category: p.category, kind: p.kind, attrs: p.attrs ? { ...p.attrs } : undefined, cost_price: p.cost_price, selling_price: p.selling_price }
     addProduct(dup)
   }
 
@@ -389,6 +393,10 @@ export default function ProductsPage() {
                 <option value="">Toutes catégories</option>
                 {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
               </select>
+              <select value={filterKind} onChange={(e) => setFilterKind(e.target.value)} className="h-9 px-3 text-sm rounded-md border bg-background/50">
+                <option value="">Tous types</option>
+                {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.icon} {k.label}</option>)}
+              </select>
               <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="h-9 px-3 text-sm rounded-md border bg-background/50">
                 <option value="">Tous status</option>
                 <option value="active">Actif</option>
@@ -444,6 +452,7 @@ export default function ProductsPage() {
                             </div>
                             <div>
                               <p className="font-medium">{product.name}</p>
+                              {(product.kind && product.kind !== "general") && <p className="text-xs text-muted-foreground">{kindDef(product.kind).icon} {kindDef(product.kind).label}{kindSummary(product.kind, product.attrs) && ` · ${kindSummary(product.kind, product.attrs)}`}</p>}
                               <p className="text-xs text-muted-foreground">{product.tags.length > 0 ? product.tags.join(", ") : ""}</p>
                             </div>
                           </div>
@@ -504,6 +513,7 @@ export default function ProductsPage() {
                     <label className="text-sm font-medium">Nom du produit *</label>
                     <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Nom du produit" />
                   </div>
+                  <KindFields product={editing} onChange={setEditing} />
                   <div className="space-y-2">
                     <label className="text-sm font-medium">SKU</label>
                     <div className="flex gap-2">
