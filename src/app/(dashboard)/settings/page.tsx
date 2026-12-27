@@ -4,6 +4,10 @@ import { useState, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PresetPicker } from "@/components/preset-picker"
+import { applyPresets } from "@/lib/apply-preset"
+import { presetIds } from "@/lib/business-presets"
+import { CategoryPicker } from "@/components/category-picker"
 import { useAuth, useData, StoreSettings, FEATURES, featureOn } from "@/lib/store"
 import { Package, User, Camera, Globe, Mail, ExternalLink, MessageCircle, Share2, Trash2, Save, Download, Upload, UtensilsCrossed, ShoppingBag, Truck, Factory, Check, Pill } from "lucide-react"
 
@@ -12,6 +16,7 @@ export default function SettingsPage() {
   const { settings, updateSettings } = useData()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [form, setForm] = useState<StoreSettings>({ ...settings })
+  const [jobs, setJobs] = useState<string[]>(presetIds(settings))
   const [saved, setSaved] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [profilePic, setProfilePic] = useState("")
@@ -182,6 +187,26 @@ export default function SettingsPage() {
                 </button>
               )
             })}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Mon commerce</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">Les métiers choisis décident des types de produits, des champs, des options et des modules affichés. Vos produits ne sont jamais supprimés.</p>
+            <PresetPicker value={jobs} onChange={setJobs} />
+            <Button type="button" onClick={() => { applyPresets(jobs); setForm((f) => ({ ...f, ...useData.getState().settings })) }} disabled={jobs.length === 0}>Appliquer ces métiers</Button>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Mes catégories</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CategoryPicker onApplied={() => setForm((f) => ({ ...f, categoriesChosen: true }))} />
           </CardContent>
         </Card>
 

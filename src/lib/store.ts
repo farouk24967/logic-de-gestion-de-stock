@@ -255,6 +255,10 @@ export type StoreSettings = {
   categoriesChosen?: boolean
   /** Page de bienvenue déjà passée (ou ignorée) */
   welcomed?: boolean
+  /** Métier choisi à la bienvenue (voir business-presets) et ses modules propres */
+  /** Identifiants des métiers choisis, séparés par des virgules (5 à 7 maximum) */
+  preset?: string
+  extras?: ExtraModule[]
   onboarded: boolean
 }
 
@@ -274,6 +278,22 @@ export function hasModule(s: Pick<StoreSettings, "businessType" | "modules"> | u
   return s.businessType === t || !!s.modules?.includes(t)
 }
 
+/** Intervention / réparation / devis, ou location de matériel (même structure, statuts différents) */
+export type JobKind = "intervention" | "location"
+export type Job = {
+  _updatedAt?: number
+  id: number; kind: JobKind; title: string; client: string; asset: string
+  status: string
+  parts: { productId: number; name: string; qty: number }[]
+  amount: number; start: string; end: string; notes: string
+  /** Caution (location) */
+  deposit?: number
+  /** Les pièces ont déjà été retirées du stock */
+  stockApplied?: boolean
+}
+
+export type ExtraModule = "interventions" | "location"
+
 type UserData = {
   lastSync?: number;
   deletedItems: { type: string, id: number, deletedAt: number }[];
@@ -282,6 +302,7 @@ type UserData = {
   categories: Category[]; expenses: Expense[]; coupons: Coupon[]
   notifications: Notification[]; settings: StoreSettings
   nextProductId: number
+  jobs: Job[]
   menuItems: MenuItem[]; tables: Table[]
   ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
   warehouses: Warehouse[]; shipments: Shipment[]
@@ -306,6 +327,8 @@ type DataState = {
   ecomChannels: EcomChannel[]; reorderRules: ReorderRule[]
   warehouses: Warehouse[]; shipments: Shipment[]
   serialBatches: SerialBatch[]; boms: BOM[]
+  jobs: Job[]
+  addJob: (j: Job) => void; updateJob: (j: Job) => void; deleteJob: (id: number) => void
   loadUserData: (userId: string) => Promise<void>
   addProduct: (p: Product) => void; updateProduct: (p: Product) => void; deleteProduct: (id: number) => void
   addCustomer: (c: Customer) => void; updateCustomer: (c: Customer) => void; deleteCustomer: (id: number) => void
@@ -355,6 +378,7 @@ const EMPTY_DATA: UserData = {
   ], expenses: [], coupons: [], notifications: [],
   settings: { ...DEFAULT_SETTINGS, onboarded: false },
   nextProductId: 1,
+  jobs: [],
   menuItems: [], tables: [],
   ecomChannels: [], reorderRules: [],
   warehouses: [], shipments: [],
@@ -515,6 +539,7 @@ function mergeUserData(local: UserData, remote: UserData): UserData {
   merged.categories = mergeArray('categories', local.categories, remote.categories);
   merged.expenses = mergeArray('expenses', local.expenses, remote.expenses);
   merged.coupons = mergeArray('coupons', local.coupons, remote.coupons);
+  merged.jobs = mergeArray('jobs', local.jobs || [], remote.jobs || []);
   merged.notifications = mergeArray('notifications', local.notifications, remote.notifications);
   merged.menuItems = mergeArray('menuItems', local.menuItems, remote.menuItems);
   merged.tables = mergeArray('tables', local.tables, remote.tables);
@@ -730,7 +755,7 @@ function withSync(userId: string, mutate: (data: UserData) => void): Promise<voi
 
 export const useData = create<DataState>((set, get) => ({
   products: [], customers: [], suppliers: [], employees: [], sales: [],
-  inventory: [], categories: [], expenses: [], coupons: [], notifications: [],
+  inventory: [], categories: [], expenses: [], coupons: [], notifications: [], jobs: [],
   settings: { ...DEFAULT_SETTINGS },
   menuItems: [], tables: [],
   ecomChannels: [], reorderRules: [],
@@ -939,6 +964,30 @@ export const useData = create<DataState>((set, get) => ({
       data.coupons = data.coupons.map((x) => (x.id === c.id ? c : x))
     })
     set((s_) => ({ coupons: s_.coupons.map((x) => (x.id === c.id ? c : x)) }))
+  },
+  addJob: (j: Job) => {
+    j._updatedAt = Date.now()
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => { data.jobs = [...(data.jobs || []), j] })
+    set((s_) => ({ jobs: [...s_.jobs, j] }))
+  },
+  updateJob: (j: Job) => {
+    j._updatedAt = Date.now()
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => { data.jobs = (data.jobs || []).map((x) => (x.id === j.id ? j : x)) })
+    set((s_) => ({ jobs: s_.jobs.map((x) => (x.id === j.id ? j : x)) }))
+  },
+  deleteJob: (id: number) => {
+    const { user } = useAuth.getState()
+    if (!user) return
+    withSync(user.id, (data) => {
+      data.deletedItems = data.deletedItems || []
+      data.deletedItems.push({ type: 'jobs', id, deletedAt: Date.now() })
+      data.jobs = (data.jobs || []).filter((x) => x.id !== id)
+    })
+    set((s) => ({ jobs: s.jobs.filter((x) => x.id !== id) }))
   },
   deleteCoupon: (id: number) => {
     const { user } = useAuth.getState()

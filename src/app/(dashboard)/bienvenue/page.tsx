@@ -9,19 +9,17 @@ import { Label } from "@/components/ui/label"
 import { useAuth, useData } from "@/lib/store"
 import { CURRENCIES } from "@/lib/money"
 import { PRESETS, combine } from "@/lib/business-presets"
-import { PRESET_CATEGORIES, normCat } from "@/lib/category-presets"
-
-const PALETTE = ["#6366f1", "#ec4899", "#22c55e", "#f59e0b", "#06b6d4", "#8b5cf6", "#14b8a6", "#f97316"]
+import { applyPresets } from "@/lib/apply-preset"
+import { PresetPicker } from "@/components/preset-picker"
 
 export default function BienvenuePage() {
   const router = useRouter()
   const { user } = useAuth()
-  const { settings, updateSettings, categories, addCategory, deleteCategory, products, sales } = useData()
+  const { settings, updateSettings } = useData()
   const [step, setStep] = useState(0)
   const [name, setName] = useState(settings.storeName === "Mon Magasin" ? "" : settings.storeName)
   const [currency, setCurrency] = useState(settings.currency || "DZD")
   const [ids, setIds] = useState<string[]>([])
-  const choose = (id: string) => setIds([id]) // un seul type de commerce, choisi une fois
   const plan = combine(ids)
 
   const skip = () => {
@@ -31,31 +29,7 @@ export default function BienvenuePage() {
 
   const start = () => {
     if (ids.length === 0) return skip()
-    // eslint-disable-next-line react-hooks/purity -- appelé dans un clic, pas pendant le rendu
-    const base = Date.now()
-    const have = new Set(categories.map((c) => normCat(c.name)))
-    let n = 0
-    for (const cat of plan.categories) {
-      if (have.has(normCat(cat))) continue
-      const color = PRESET_CATEGORIES.find((p) => normCat(p.name) === normCat(cat))?.color ?? PALETTE[n % PALETTE.length]
-      addCategory({ id: base + n, name: cat, description: "", color })
-      n++
-    }
-    const empty = products.length === 0 && sales.length === 0
-    // compte neuf : on retire les catégories d'exemple qui ne correspondent pas au métier choisi
-    if (empty) for (const c of categories) if (!plan.categories.some((x) => normCat(x) === normCat(c.name))) deleteCategory(c.id)
-    updateSettings({
-      ...settings,
-      storeName: name.trim() || settings.storeName,
-      currency,
-      modules: plan.modules,
-      businessType: plan.modules[0],
-      features: plan.features,
-      // compte neuf : seules ces catégories seront utilisées ; compte existant : on ajoute sans rien retirer
-      categoriesChosen: empty ? true : settings.categoriesChosen,
-      welcomed: true,
-      onboarded: true,
-    })
+    applyPresets(ids, { storeName: name, currency })
     router.replace("/")
   }
 
@@ -95,23 +69,8 @@ export default function BienvenuePage() {
 
           {step === 1 && (
             <div className="space-y-3">
-              <Label className="text-base">Quel est votre type de commerce ? <span className="text-muted-foreground font-normal">(un seul choix)</span></Label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {PRESETS.map((p) => {
-                  const on = ids.includes(p.id)
-                  return (
-                    <button key={p.id} type="button" onClick={() => choose(p.id)}
-                      className={`relative flex items-center gap-4 p-4 rounded-2xl border text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${on ? "border-primary bg-primary/5 ring-2 ring-primary" : "hover:bg-muted/40"}`}>
-                      <span className="text-3xl shrink-0">{p.emoji}</span>
-                      <span className="min-w-0">
-                        <span className="block font-semibold leading-tight">{p.label}</span>
-                        <span className="block text-xs text-muted-foreground mt-0.5">{p.tagline}</span>
-                      </span>
-                      {on && <span className="absolute top-2 right-2 h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center"><Check size={12} /></span>}
-                    </button>
-                  )
-                })}
-              </div>
+              <Label className="text-base">Quel est votre commerce ? <span className="text-muted-foreground font-normal">(choisi une seule fois)</span></Label>
+              <PresetPicker value={ids} onChange={setIds} />
             </div>
           )}
 
@@ -123,9 +82,14 @@ export default function BienvenuePage() {
               ) : (
                 <>
                   <div>
-                    <p className="text-sm text-muted-foreground mb-2">Votre activité</p>
-                    <div className="flex flex-wrap gap-2">
-                      {PRESETS.filter((p) => ids.includes(p.id)).map((p) => <span key={p.id} className="px-3 py-1 rounded-full bg-primary/10 text-sm">{p.emoji} {p.label}</span>)}
+                    <p className="text-sm text-muted-foreground mb-2">Ce que nous activons pour vous</p>
+                    <div className="space-y-3">
+                      {PRESETS.filter((p) => ids.includes(p.id)).map((p) => (
+                        <div key={p.id} className="rounded-xl border p-3">
+                          <p className="font-medium">{p.emoji} {p.label}</p>
+                          <ul className="mt-1 text-sm text-muted-foreground list-disc pl-5">{p.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+                        </div>
+                      ))}
                     </div>
                   </div>
                   <div>
